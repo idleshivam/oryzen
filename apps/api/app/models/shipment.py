@@ -1,0 +1,99 @@
+from datetime import datetime
+
+from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+
+
+class Shipment(Base):
+    __tablename__ = "shipments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    job_id: Mapped[int] = mapped_column(
+        ForeignKey("jobs.id"),
+        nullable=False,
+        unique=True
+    )
+
+    reference_no: Mapped[str] = mapped_column(
+        String(100),
+        unique=True,
+        index=True
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(50),
+        default="Booking Confirmed"
+    )
+
+    mode: Mapped[str] = mapped_column(String(50))
+    origin: Mapped[str] = mapped_column(String(255))
+    destination: Mapped[str] = mapped_column(String(255))
+
+    etd: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True
+    )
+
+    eta: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True
+    )
+
+    carrier: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True
+    )
+
+    vessel: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True
+    )
+
+    voyage_no: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True
+    )
+
+    bl: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True
+    )
+
+    container_count: Mapped[int] = mapped_column(
+        default=0
+    )
+
+    container_type: Mapped[str | None] = mapped_column(
+        String(50),
+        nullable=True
+    )
+
+    weight: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True
+    )
+
+    volume: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True
+    )
+
+    commodity: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True
+    )
+
+    incoterm: Mapped[str | None] = mapped_column(
+        String(50),
+        nullable=True
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow
+    )
+
+    job: Mapped["Job"] = relationship()

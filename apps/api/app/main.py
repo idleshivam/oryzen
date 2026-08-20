@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from app.routers.jobs import router as jobs_router
+from app.routers.shipments import router as shipments_router
 
 app = FastAPI(
     title="Oryzen API",
@@ -8,6 +9,7 @@ app = FastAPI(
 
 # Register routers
 app.include_router(jobs_router)
+app.include_router(shipments_router)
 
 
 @app.get("/")
