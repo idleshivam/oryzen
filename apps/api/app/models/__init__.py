@@ -10,3 +10,5 @@ from app.models.shipment_assignment import ShipmentAssignment
 from app.models.customs import CustomsClearance
 from app.models.document import ShipmentDocument
 from app.models.timeline import TimelineEvent
+from app.models.container import ShipmentContainer
+from app.models.finance import ShipmentInvoice, ShipmentChargeItem

@@ -56,6 +56,13 @@ erDiagram
     
     SHIPMENTS ||--o{ SHIPMENT_ASSIGNMENTS : "assigned_to"
     EMPLOYEES ||--o{ SHIPMENT_ASSIGNMENTS : "works_on"
+
+    SHIPMENTS ||--o| CUSTOMS_CLEARANCES : "customs"
+    SHIPMENTS ||--o{ SHIPMENT_CONTAINERS : "carries"
+    SHIPMENTS ||--o{ SHIPMENT_DOCUMENTS : "has"
+    SHIPMENTS ||--o{ TIMELINE_EVENTS : "tracks"
+    SHIPMENTS ||--o{ SHIPMENT_INVOICES : "billed_via"
+    SHIPMENTS ||--o{ SHIPMENT_CHARGE_ITEMS : "costed_via"
 ```
 
 ### Core Entities:
@@ -63,8 +70,11 @@ erDiagram
 2. **`Employee`**: Operators, customs clearance specialists, accountants, managers.
 3. **`Customer`**: Shippers, consignees, or billing parties with primary contact and account managers.
 4. **`Job`**: Commercial shipment booking or order linked to an organization and customer.
-5. **`Shipment`**: The physical movement of goods (Ocean FCL/LCL, Air, Road), holding reference numbers, ETD, ETA, carriers, vessels, B/L, containers, and statuses.
-6. **`ShipmentAssignment`**: Links operators to shipments with role-aware and tenant-isolated accountability.
+5. **`Shipment`**: The physical movement of goods (Ocean FCL/LCL, Air, Road), holding reference numbers, ETD, ETA, carriers, vessels, B/L, and statuses.
+6. **`CustomsClearance`**: Dedicated CHA filing entity tracking Bill of Entry / Shipping Bill, port codes, duty assessments, and Out of Charge (OOC).
+7. **`ShipmentContainer`**: Equipment tracking, seal numbers, container types, free time days, discharge dates, and detention/demurrage (D&D) risk clocks.
+8. **`ShipmentChargeItem` & `ShipmentInvoice`**: Buy rate (payable) vs Sell rate (receivable), gross margin profitability, and billing status.
+9. **`ShipmentDocument` & `TimelineEvent`**: Document repository and physical milestone tracking.
 
 ---
 

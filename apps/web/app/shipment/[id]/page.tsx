@@ -8,6 +8,8 @@ import { DocumentsCard } from "@/components/shipment/DocumentsCard";
 import { TasksCard } from "@/components/shipment/TasksCard";
 import { TimelineCard } from "@/components/shipment/TimelineCard";
 import { NotesCard } from "@/components/shipment/NotesCard";
+import { ContainersCard } from "@/components/shipment/ContainersCard";
+import { FinancialsCard } from "@/components/shipment/FinancialsCard";
 
 export const metadata = {
   title: "Shipment — Oryzen",
@@ -174,13 +176,19 @@ export default async function ShipmentWorkspacePage({
           <BookingCard booking={booking} />
         </div>
 
-        {/* Row 3: Mock documents + tasks */}
+        {/* Row 3: Documents + tasks */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <DocumentsCard documents={documents} />
           <TasksCard tasks={tasks} />
         </div>
 
-        {/* Row 4: Mock timeline + notes */}
+        {/* Row 4: Containers & D&D Free Time + Financials */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <ContainersCard containers={shipment?.containers} />
+          <FinancialsCard financials={shipment?.financials} />
+        </div>
+
+        {/* Row 5: Timeline + notes */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pb-8">
           <TimelineCard events={timeline} />
           <NotesCard notes={notes} />

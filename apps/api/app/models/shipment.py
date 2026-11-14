@@ -135,3 +135,21 @@ class Shipment(Base):
         back_populates="shipment",
         cascade="all, delete-orphan",
     )
+
+    containers: Mapped[list["ShipmentContainer"]] = relationship(
+        "ShipmentContainer",
+        back_populates="shipment",
+        cascade="all, delete-orphan",
+    )
+
+    invoices: Mapped[list["ShipmentInvoice"]] = relationship(
+        "ShipmentInvoice",
+        back_populates="shipment",
+        cascade="all, delete-orphan",
+    )
+
+    charges: Mapped[list["ShipmentChargeItem"]] = relationship(
+        "ShipmentChargeItem",
+        back_populates="shipment",
+        cascade="all, delete-orphan",
+    )

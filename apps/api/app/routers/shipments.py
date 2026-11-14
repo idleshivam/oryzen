@@ -263,6 +263,50 @@ def get_shipment(
             }
             for assignment in shipment.assignments
         ],
+        "containers": [
+            {
+                "id": str(c.id),
+                "container_number": c.container_number,
+                "seal_number": c.seal_number or "—",
+                "container_type": c.container_type,
+                "free_days": c.free_days,
+                "discharge_date": c.discharge_date.strftime("%Y-%m-%d") if c.discharge_date else None,
+                "last_free_date": c.last_free_date.strftime("%Y-%m-%d") if c.last_free_date else None,
+                "status": c.status,
+                "daily_rate": c.daily_detention_rate,
+                "return_depot": c.return_depot or "—",
+            }
+            for c in shipment.containers
+        ],
+        "financials": {
+            "total_revenue": round(sum(ch.sell_amount for ch in shipment.charges), 2),
+            "total_cost": round(sum(ch.buy_amount for ch in shipment.charges), 2),
+            "gross_profit": round(sum(ch.sell_amount for ch in shipment.charges) - sum(ch.buy_amount for ch in shipment.charges), 2),
+            "margin_percentage": round(((sum(ch.sell_amount for ch in shipment.charges) - sum(ch.buy_amount for ch in shipment.charges)) / sum(ch.sell_amount for ch in shipment.charges) * 100.0) if sum(ch.sell_amount for ch in shipment.charges) > 0 else 0.0, 1),
+            "invoices": [
+                {
+                    "id": str(inv.id),
+                    "invoice_number": inv.invoice_number,
+                    "amount": inv.total_amount,
+                    "currency": inv.currency,
+                    "status": inv.status,
+                    "due_date": inv.due_date.strftime("%Y-%m-%d") if inv.due_date else "—",
+                }
+                for inv in shipment.invoices
+            ],
+            "charges": [
+                {
+                    "id": str(ch.id),
+                    "category": ch.category,
+                    "description": ch.description,
+                    "buy_amount": ch.buy_amount,
+                    "sell_amount": ch.sell_amount,
+                    "currency": ch.currency,
+                    "is_disbursement": ch.is_disbursement,
+                }
+                for ch in shipment.charges
+            ],
+        },
     }
 @router.post("/shipments/{shipment_id}/assign")
 def assign_shipment(

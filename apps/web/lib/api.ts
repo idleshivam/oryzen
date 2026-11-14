@@ -82,6 +82,41 @@ export interface Shipment {
     location: string;
     description: string;
   }>;
+  containers?: Array<{
+    id: string;
+    container_number: string;
+    seal_number: string;
+    container_type: string;
+    free_days: number;
+    discharge_date: string | null;
+    last_free_date: string | null;
+    status: string;
+    daily_rate: number;
+    return_depot: string;
+  }>;
+  financials?: {
+    total_revenue: number;
+    total_cost: number;
+    gross_profit: number;
+    margin_percentage: number;
+    invoices: Array<{
+      id: string;
+      invoice_number: string;
+      amount: number;
+      currency: string;
+      status: string;
+      due_date: string;
+    }>;
+    charges: Array<{
+      id: string;
+      category: string;
+      description: string;
+      buy_amount: number;
+      sell_amount: number;
+      currency: string;
+      is_disbursement: boolean;
+    }>;
+  };
 }
 
 export interface ShipmentListItem {
