@@ -47,17 +47,23 @@ function EmptyState({ roleLabel }: { roleLabel: string }) {
 }
 
 // ── Main shell ────────────────────────────────────────────────────────────────
-export function WorkQueueShell() {
+interface WorkQueueShellProps {
+  items?: WQItem[];
+}
+
+export function WorkQueueShell({ items }: WorkQueueShellProps = {}) {
   const [role, setRole] = useState<WQRole>(DEFAULT_ROLE);
   const [assigneeFilter, setAssigneeFilter] = useState("All");
   const [previewItem, setPreviewItem] = useState<WQItem | null>(null);
 
+  const baseItems = items && items.length > 0 ? items : mockWorkQueue;
+
   const roleConfig = ROLE_CONFIGS[role];
 
   const filteredItems: WQItem[] = useMemo(() => {
-    if (assigneeFilter === "All") return mockWorkQueue;
-    return mockWorkQueue.filter((i) => i.assignee.name === assigneeFilter);
-  }, [assigneeFilter]);
+    if (assigneeFilter === "All") return baseItems;
+    return baseItems.filter((i) => i.assignee.name === assigneeFilter);
+  }, [assigneeFilter, baseItems]);
 
   const stats = useMemo(() => computeStats(filteredItems), [filteredItems]);
   const grouped = useMemo(() => groupByPriority(filteredItems), [filteredItems]);

@@ -9,7 +9,9 @@ from app.database import Base
 class Shipment(Base):
     __tablename__ = "shipments"
 
-    id: Mapped[int] = mapped_column(primary_key=True)
+    id: Mapped[int] = mapped_column(
+        primary_key=True
+    )
 
     job_id: Mapped[int] = mapped_column(
         ForeignKey("jobs.id"),
@@ -28,9 +30,17 @@ class Shipment(Base):
         default="Booking Confirmed"
     )
 
-    mode: Mapped[str] = mapped_column(String(50))
-    origin: Mapped[str] = mapped_column(String(255))
-    destination: Mapped[str] = mapped_column(String(255))
+    mode: Mapped[str] = mapped_column(
+        String(50)
+    )
+
+    origin: Mapped[str] = mapped_column(
+        String(255)
+    )
+
+    destination: Mapped[str] = mapped_column(
+        String(255)
+    )
 
     etd: Mapped[datetime | None] = mapped_column(
         DateTime,
@@ -96,4 +106,32 @@ class Shipment(Base):
         default=datetime.utcnow
     )
 
+    # ---------------------------------------------------------
+    # Relationships
+    # ---------------------------------------------------------
+
     job: Mapped["Job"] = relationship()
+
+    assignments: Mapped[list["ShipmentAssignment"]] = relationship(
+        back_populates="shipment",
+        cascade="all, delete-orphan"
+    )
+
+    customs_clearance: Mapped["CustomsClearance | None"] = relationship(
+        "CustomsClearance",
+        back_populates="shipment",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+
+    documents: Mapped[list["ShipmentDocument"]] = relationship(
+        "ShipmentDocument",
+        back_populates="shipment",
+        cascade="all, delete-orphan",
+    )
+
+    timeline_events: Mapped[list["TimelineEvent"]] = relationship(
+        "TimelineEvent",
+        back_populates="shipment",
+        cascade="all, delete-orphan",
+    )

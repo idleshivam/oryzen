@@ -1,0 +1,23 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: oryzen_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: oryzen
+      POSTGRES_USER: oryzen_app
+      POSTGRES_PASSWORD: oryzen_dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - oryzen_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U oryzen_app -d oryzen"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  oryzen_pgdata:
+    driver: local
+

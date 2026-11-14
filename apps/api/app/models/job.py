@@ -1,30 +1,65 @@
-from app.models.customer import Customer
 from datetime import datetime
 
 from sqlalchemy import DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+from app.models.customer import Customer
+from app.models.organization import Organization
 
 
 class Job(Base):
     __tablename__ = "jobs"
 
-    id: Mapped[int] = mapped_column(primary_key=True)
+    id: Mapped[int] = mapped_column(
+        primary_key=True
+    )
+
+    organization_id: Mapped[int] = mapped_column(
+        ForeignKey("organizations.id"),
+        nullable=False,
+        index=True
+    )
 
     customer_id: Mapped[int] = mapped_column(
         ForeignKey("customers.id"),
         nullable=False
     )
 
+    organization: Mapped["Organization"] = relationship(
+        back_populates="jobs"
+    )
+
     customer: Mapped["Customer"] = relationship()
 
-    origin: Mapped[str] = mapped_column(String(255))
-    destination: Mapped[str] = mapped_column(String(255))
-    transport_mode: Mapped[str] = mapped_column(String(50))
-    cargo_profile: Mapped[str] = mapped_column(String(50))
-    status: Mapped[str] = mapped_column(String(50), default="New")
+    origin: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    destination: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    transport_mode: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False
+    )
+
+    cargo_profile: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(50),
+        default="New",
+        nullable=False
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
-        default=datetime.utcnow
+        default=datetime.utcnow,
+        nullable=False
     )
