@@ -108,7 +108,7 @@ Interactive API documentation will be available at [http://127.0.0.1:8000/docs](
   shipment timeline as system-generated audit entries. The API returns `503`
   until the webhook secret is configured.
 
-### Client tracking portal and daily email digest
+### Client tracking portal, digests and notifications
 
 - Client tracking links are created with authenticated
   `POST /shipments/{id}/tracking-link` (requires `shipment.update` and an
@@ -133,8 +133,42 @@ Interactive API documentation will be available at [http://127.0.0.1:8000/docs](
   `apps/api/.env`; `SMTP_STARTTLS` defaults to `true`. `EMAIL_DIGEST_ENABLED`
   defaults to `true`; if SMTP host/from are missing, the scheduler is disabled
   and the API logs a warning. A database delivery claim prevents duplicate
-  sends when multiple API workers run. Apply migrations with `alembic upgrade
-  head` before starting the API.
+  sends when multiple API workers run.
+- Shipment status alerts use the transactional `message_queue` outbox. The API
+  records alerts in the same transaction as status/timeline changes; the
+  standalone worker claims and delivers them. Run `python -m
+  app.notification_worker` from `apps/api` in a separate process alongside
+  `uvicorn`. Alternatively, build and start the API and worker containers with
+  `cp apps/api/.env.example apps/api/.env` (then configure its provider values)
+  followed by `docker compose --env-file apps/api/.env --profile app up --build -d`.
+  Both containers use the same `oryzen-api:dev` image. The API no longer polls
+  the notification queue.
+- Customer notification settings are available at
+  `GET /customers/{customer_id}/notification-preferences` (`customer.view`),
+  `PATCH /customers/{customer_id}/notification-preferences/{channel}`,
+  `POST /customers/{customer_id}/notification-preferences/{channel}/consent`,
+  and `POST /customers/{customer_id}/notification-preferences/{channel}/revoke`
+  (the write operations require `customer.update`). All routes are
+  organization-scoped. SMS and WhatsApp remain default-deny until explicitly
+  enabled with recorded active consent bound to the contact on file when
+  consent was captured; revocation, missing consent, disabled channels, or
+  changed customer contacts suppress queued messages with a non-sensitive
+  reason. Email keeps legacy delivery when no preference exists, but a disabled
+  or revoked email preference blocks it. Internal employee notifications do
+  not use customer consent checks.
+- The worker retries transient provider failures with capped exponential
+  backoff, marks permanent/exhausted failures, and continues after unexpected
+  per-message or polling errors. Suppressed deliveries are terminal audit
+  records and do not consume provider attempts. Configure `SHIPMENT_ALERT_CHANNELS`,
+  SMTP values, and Twilio values in `apps/api/.env`. Apply the reviewed Alembic
+  migrations before deploying the API and worker; neither process runs schema
+  migrations automatically. The Compose secret defaults are for local
+  development only; replace `SECRET_KEY` and `TRACKING_WEBHOOK_SECRET` for any
+  shared or production deployment, and do not commit the `.env` file.
+- The PostgreSQL `SKIP LOCKED` integration test runs only when
+  `POSTGRES_TEST_DATABASE_URL` points to a dedicated database whose name
+  contains `test`; it creates and removes an isolated temporary schema. Without
+  that URL, the test is skipped. SQLite unit tests do not validate row-locking.
 
 ### Auto-routing and freight quotations
 

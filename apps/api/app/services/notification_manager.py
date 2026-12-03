@@ -14,6 +14,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
+from app.models.customer import Customer
+from app.models.customer_notification_preference import (
+    CustomerNotificationPreference,
+)
+from app.models.employee import Employee
+from app.models.job import Job
 from app.models.message_queue import MessageQueue
 from app.models.shipment import Shipment
 from app.models.timeline import TimelineEvent
@@ -26,6 +32,13 @@ QUEUE_BATCH_SIZE = 25
 QUEUE_POLL_SECONDS = 5
 STALE_CLAIM_TIMEOUT = timedelta(minutes=15)
 MAX_RETRY_DELAY = timedelta(hours=1)
+UNCONFIGURED_PROVIDER_DELAY = timedelta(minutes=5)
+
+
+class DeliveryFailure(RuntimeError):
+    def __init__(self, message: str, retryable: bool):
+        super().__init__(message)
+        self.retryable = retryable
 
 
 def selected_shipment_alert_channels() -> set[str]:
@@ -148,6 +161,8 @@ def enqueue_shipment_status_alerts(
                 organization_id=organization_id,
                 shipment_id=shipment.id,
                 timeline_event_id=timeline_event.id,
+                recipient_type="customer",
+                recipient_customer_id=customer.id,
                 channel=channel,
                 recipient=recipient,
                 subject=subject if channel == "email" else None,
@@ -234,20 +249,30 @@ def _send_twilio_message(message: MessageQueue) -> str:
     )
     try:
         with urlopen(request, timeout=30) as response:
-            result = json.loads(response.read().decode())
+            try:
+                result = json.loads(response.read().decode())
+            except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                raise DeliveryFailure(
+                    "Twilio returned an invalid response.",
+                    retryable=True,
+                ) from error
     except HTTPError as error:
-        response_body = error.read().decode(errors="replace")
-        try:
-            detail = json.loads(response_body).get("message")
-        except ValueError:
-            detail = None
-        raise RuntimeError(
-            detail or f"Twilio rejected the message (HTTP {error.code})"
+        raise DeliveryFailure(
+            f"Twilio returned HTTP {error.code}.",
+            retryable=error.code == 429 or error.code >= 500,
         ) from error
 
+    if not isinstance(result, dict):
+        raise DeliveryFailure(
+            "Twilio returned an unexpected response.",
+            retryable=True,
+        )
     provider_id = result.get("sid")
-    if not provider_id:
-        raise RuntimeError("Twilio response did not contain a message SID")
+    if not isinstance(provider_id, str) or not provider_id.strip():
+        raise DeliveryFailure(
+            "Twilio response did not contain a message SID.",
+            retryable=True,
+        )
     return provider_id
 
 
@@ -268,30 +293,132 @@ def _deliver_message(message: MessageQueue) -> str | None:
 
 
 def _retry_delay(attempt_count: int) -> timedelta:
-    seconds = min(60 * (2 ** max(attempt_count - 1, 0)), int(MAX_RETRY_DELAY.total_seconds()))
+    seconds = min(
+        60 * (2 ** max(attempt_count - 1, 0)),
+        int(MAX_RETRY_DELAY.total_seconds()),
+    )
     return timedelta(seconds=seconds)
 
 
-def dispatch_queued_messages(
-    db: Session,
-    now: datetime | None = None,
-) -> dict[str, int]:
-    current_time = now or datetime.utcnow()
-    available_channels = {
-        channel
-        for channel in selected_shipment_alert_channels()
-        if _channel_is_deliverable(channel)
-    }
-    summary = {"sent": 0, "retried": 0, "failed": 0}
-    if not available_channels:
-        return summary
+def _normalized_recipient(channel: str, recipient: str) -> str:
+    value = recipient.strip()
+    if channel == "email":
+        return value.casefold()
+    return value.removeprefix("whatsapp:")
 
+
+def _delivery_suppression_reason(
+    db: Session,
+    message: MessageQueue,
+) -> str | None:
+    if message.channel not in SUPPORTED_CHANNELS:
+        return "Unsupported notification channel."
+    if message.channel not in selected_shipment_alert_channels():
+        return "Shipment alerts are disabled for this channel."
+
+    if message.recipient_type == "employee":
+        if message.recipient_employee_id is None:
+            return "Internal notification has no employee recipient."
+        employee = (
+            db.query(Employee)
+            .filter(
+                Employee.id == message.recipient_employee_id,
+                Employee.organization_id == message.organization_id,
+            )
+            .first()
+        )
+        if employee is None:
+            return "Employee recipient is not available in this organization."
+        if (
+            message.channel == "email"
+            and _normalized_recipient(message.channel, employee.email)
+            != _normalized_recipient(message.channel, message.recipient)
+        ):
+            return "Employee contact changed since notification was queued."
+        return None
+
+    if message.recipient_type != "customer":
+        return "Unsupported notification recipient type."
+
+    customer_query = (
+        db.query(Customer)
+        .join(Job, Job.customer_id == Customer.id)
+        .join(Shipment, Shipment.job_id == Job.id)
+        .filter(
+            Shipment.id == message.shipment_id,
+            Job.organization_id == message.organization_id,
+            Customer.organization_id == message.organization_id,
+        )
+    )
+    if message.recipient_customer_id is not None:
+        customer_query = customer_query.filter(
+            Customer.id == message.recipient_customer_id
+        )
+    customer = customer_query.first()
+    if customer is None:
+        return "Customer recipient is not available in this organization."
+
+    contact = customer.email if message.channel == "email" else customer.phone
+    if not contact:
+        return "Customer contact is no longer available."
+    if _normalized_recipient(message.channel, contact) != _normalized_recipient(
+        message.channel,
+        message.recipient,
+    ):
+        return "Customer contact changed since notification was queued."
+
+    preference = (
+        db.query(CustomerNotificationPreference)
+        .filter(
+            CustomerNotificationPreference.organization_id
+            == message.organization_id,
+            CustomerNotificationPreference.customer_id == customer.id,
+            CustomerNotificationPreference.channel == message.channel,
+        )
+        .first()
+    )
+    if message.channel in {"sms", "whatsapp"} and preference is not None and (
+        preference.consent_status == "revoked"
+        or preference.revoked_at is not None
+    ):
+        return f"Customer has no active {message.channel.upper()} consent."
+    if preference is not None and not preference.enabled:
+        return "Customer disabled this notification channel."
+
+    if message.channel == "email":
+        if preference is not None and (
+            preference.consent_status == "revoked"
+            or preference.revoked_at is not None
+        ):
+            return "Customer email consent has been revoked."
+        return None
+
+    if (
+        preference is None
+        or preference.consent_status != "active"
+        or preference.consented_at is None
+        or not preference.consent_recipient
+        or _normalized_recipient(message.channel, preference.consent_recipient)
+        != _normalized_recipient(message.channel, contact)
+        or not preference.consent_source
+        or preference.revoked_at is not None
+    ):
+        return f"Customer has no active {message.channel.upper()} consent."
+    return None
+
+
+def _claim_due_messages(
+    db: Session,
+    current_time: datetime,
+    commit: bool = True,
+) -> list[int]:
     stale_claims = (
         db.query(MessageQueue)
         .filter(
             MessageQueue.status == "sending",
             MessageQueue.updated_at <= current_time - STALE_CLAIM_TIMEOUT,
         )
+        .with_for_update(skip_locked=True)
         .all()
     )
     for message in stale_claims:
@@ -300,15 +427,14 @@ def dispatch_queued_messages(
         )
         message.next_attempt_at = current_time
         message.updated_at = current_time
-        message.last_error = "Delivery claim expired before completion"
-    db.flush()
+        message.last_error = "Delivery claim expired before completion."
 
     due_messages = (
         db.query(MessageQueue)
         .filter(
             MessageQueue.status == "queued",
             MessageQueue.next_attempt_at <= current_time,
-            MessageQueue.channel.in_(available_channels),
+            MessageQueue.channel.in_(SUPPORTED_CHANNELS),
         )
         .order_by(MessageQueue.next_attempt_at, MessageQueue.id)
         .with_for_update(skip_locked=True)
@@ -318,34 +444,119 @@ def dispatch_queued_messages(
     message_ids = [message.id for message in due_messages]
     for message in due_messages:
         message.status = "sending"
-        message.attempt_count += 1
         message.updated_at = current_time
-    db.commit()
+    if commit:
+        db.commit()
+    return message_ids
+
+
+def _retryable_delivery_error(error: Exception) -> bool:
+    if isinstance(error, DeliveryFailure):
+        return error.retryable
+    if isinstance(
+        error,
+        (smtplib.SMTPAuthenticationError, smtplib.SMTPNotSupportedError),
+    ):
+        return False
+    if isinstance(error, smtplib.SMTPResponseException):
+        code = error.smtp_code
+        return code is not None and 400 <= code < 500
+    if isinstance(
+        error,
+        (
+            URLError,
+            TimeoutError,
+            ConnectionError,
+            OSError,
+            smtplib.SMTPServerDisconnected,
+        ),
+    ):
+        return True
+    if isinstance(error, (RuntimeError, ValueError, smtplib.SMTPException)):
+        return False
+    return True
+
+
+def _safe_delivery_error(error: Exception) -> str:
+    if isinstance(error, DeliveryFailure):
+        return str(error)[:200]
+    if isinstance(error, smtplib.SMTPAuthenticationError):
+        return "Email provider authentication failed."
+    if isinstance(error, smtplib.SMTPResponseException):
+        return f"Email provider returned SMTP code {error.smtp_code}."
+    if isinstance(error, (URLError, OSError, TimeoutError, ConnectionError)):
+        return "Notification provider connection failed."
+    return f"Unexpected notification provider error ({type(error).__name__})."
+
+
+def dispatch_queued_messages(
+    db: Session,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    current_time = now or datetime.utcnow()
+    summary = {
+        "sent": 0,
+        "retried": 0,
+        "failed": 0,
+        "suppressed": 0,
+        "deferred": 0,
+    }
+    message_ids = _claim_due_messages(db, current_time)
 
     for message_id in message_ids:
         message = db.get(MessageQueue, message_id)
         if message is None:
             continue
+
+        suppression_reason = _delivery_suppression_reason(db, message)
+        if suppression_reason is not None:
+            message.status = "suppressed"
+            message.last_error = suppression_reason
+            message.suppressed_at = datetime.utcnow()
+            message.updated_at = message.suppressed_at
+            db.commit()
+            summary["suppressed"] += 1
+            continue
+
+        if not _channel_is_deliverable(message.channel):
+            message.status = "queued"
+            message.next_attempt_at = current_time + UNCONFIGURED_PROVIDER_DELAY
+            message.last_error = (
+                "Delivery provider is not configured for this channel."
+            )
+            message.updated_at = datetime.utcnow()
+            db.commit()
+            summary["deferred"] += 1
+            continue
+
+        message.attempt_count += 1
+        message.updated_at = datetime.utcnow()
+        db.commit()
         try:
             provider_message_id = _deliver_message(message)
-        except (OSError, RuntimeError, ValueError, smtplib.SMTPException) as error:
-            message.last_error = str(error)[:1000]
+        except Exception as error:
+            message.last_error = _safe_delivery_error(error)
             message.updated_at = datetime.utcnow()
-            if message.attempt_count >= message.max_attempts:
+            if (
+                not _retryable_delivery_error(error)
+                or message.attempt_count >= message.max_attempts
+            ):
                 message.status = "failed"
                 summary["failed"] += 1
             else:
                 message.status = "queued"
+                retry_time = max(current_time, datetime.utcnow())
                 message.next_attempt_at = (
-                    current_time + _retry_delay(message.attempt_count)
+                    retry_time + _retry_delay(message.attempt_count)
                 )
                 summary["retried"] += 1
             db.commit()
             logger.warning(
-                "Queued notification %s failed on attempt %s: %s",
+                "Queued notification %s on channel %s failed on attempt %s (%s).",
                 message.id,
+                message.channel,
                 message.attempt_count,
-                error,
+                type(error).__name__,
             )
             continue
 
@@ -372,8 +583,13 @@ def _dispatch_in_session() -> dict[str, int]:
 
 async def run_message_queue_scheduler() -> None:
     while True:
-        await asyncio.sleep(QUEUE_POLL_SECONDS)
         try:
             await asyncio.to_thread(_dispatch_in_session)
-        except SQLAlchemyError:
-            logger.exception("Shipment notification queue dispatch failed")
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            logger.error(
+                "Shipment notification queue dispatch failed (%s).",
+                type(error).__name__,
+            )
+        await asyncio.sleep(QUEUE_POLL_SECONDS)

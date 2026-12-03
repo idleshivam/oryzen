@@ -81,7 +81,8 @@ def seed_data(db_session):
     # Permissions
     perms = [
         "shipment.view", "shipment.create", "shipment.update", "shipment.assign",
-        "customer.view", "customer.create", "job.view", "job.create",
+        "customer.view", "customer.create", "customer.update",
+        "job.view", "job.create",
         "employee.view", "employee.manage", "customs.view", "customs.update", "finance.view"
     ]
     perm_objs = {}
@@ -171,6 +172,7 @@ def seed_data(db_session):
         "org_a": org_a,
         "org_b": org_b,
         "admin_a": admin_a,
+        "ops_a": ops_a,
         "ops_a": ops_a,
         "admin_b": admin_b,
         "role_ops_a": role_ops_a,

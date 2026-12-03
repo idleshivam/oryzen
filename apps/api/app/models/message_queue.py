@@ -8,6 +8,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -28,6 +29,12 @@ class MessageQueue(Base):
             "recipient",
             name="uq_message_queue_event_channel_recipient",
         ),
+        Index(
+            "ix_message_queue_recipient_customer",
+            "organization_id",
+            "recipient_customer_id",
+            "channel",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -45,6 +52,28 @@ class MessageQueue(Base):
         ForeignKey("timeline_events.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
+    )
+    recipient_type: Mapped[str] = mapped_column(
+        String(20),
+        default="customer",
+        server_default=text("'customer'"),
+        nullable=False,
+    )
+    recipient_customer_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "customers.id",
+            ondelete="SET NULL",
+            name="fk_message_queue_recipient_customer",
+        ),
+        nullable=True,
+    )
+    recipient_employee_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "employees.id",
+            ondelete="SET NULL",
+            name="fk_message_queue_recipient_employee",
+        ),
+        nullable=True,
     )
     channel: Mapped[str] = mapped_column(String(20), nullable=False)
     recipient: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -76,6 +105,10 @@ class MessageQueue(Base):
         nullable=True,
     )
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    suppressed_at: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True,
+    )
     sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime,

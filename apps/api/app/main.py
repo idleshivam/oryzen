@@ -10,6 +10,7 @@ from app.routers.auth import router as auth_router
 from app.routers.client_portal import router as client_portal_router
 from app.routers.containers import router as containers_router
 from app.routers.customs import router as customs_router
+from app.routers.customer_notifications import router as customer_notifications_router
 from app.routers.employees import router as employees_router
 from app.routers.finance import router as finance_router
 from app.routers.freight_quotes import router as freight_quotes_router
@@ -19,11 +20,6 @@ from app.routers.tracking_webhooks import router as tracking_webhooks_router
 from app.services.email_digest import (
     email_digest_configured,
     run_email_digest_scheduler,
-)
-from app.services.notification_manager import (
-    notification_delivery_configured,
-    run_message_queue_scheduler,
-    selected_shipment_alert_channels,
 )
 
 
@@ -42,15 +38,6 @@ async def lifespan(app: FastAPI):
     else:
         logger.warning(
             "Daily email digest scheduler is disabled; configure SMTP_HOST and SMTP_FROM"
-        )
-    if notification_delivery_configured():
-        scheduler_tasks.append(
-            asyncio.create_task(run_message_queue_scheduler())
-        )
-    elif selected_shipment_alert_channels():
-        logger.warning(
-            "Shipment alert queue will retain messages until its configured "
-            "SMTP or Twilio provider is available"
         )
     try:
         yield
@@ -86,6 +73,7 @@ app.include_router(employees_router)
 app.include_router(jobs_router)
 app.include_router(shipments_router)
 app.include_router(customs_router)
+app.include_router(customer_notifications_router)
 app.include_router(containers_router)
 app.include_router(finance_router)
 app.include_router(freight_quotes_router)
