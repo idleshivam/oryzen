@@ -19,6 +19,12 @@ class Shipment(Base):
         index=True
     )
 
+    parent_shipment_id: Mapped[int | None] = mapped_column(
+        ForeignKey("shipments.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
     reference_no: Mapped[str] = mapped_column(
         String(100),
         unique=True,
@@ -112,6 +118,19 @@ class Shipment(Base):
 
     job: Mapped["Job"] = relationship(
         back_populates="shipments"
+    )
+
+    parent_shipment: Mapped["Shipment | None"] = relationship(
+        "Shipment",
+        remote_side=[id],
+        back_populates="sub_shipments",
+        foreign_keys=[parent_shipment_id],
+    )
+
+    sub_shipments: Mapped[list["Shipment"]] = relationship(
+        "Shipment",
+        back_populates="parent_shipment",
+        foreign_keys=[parent_shipment_id],
     )
 
     assignments: Mapped[list["ShipmentAssignment"]] = relationship(

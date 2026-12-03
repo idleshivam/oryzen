@@ -158,6 +158,27 @@ Interactive API documentation will be available at [http://127.0.0.1:8000/docs](
   maintenance and quote creation require `job.create`. Run `alembic upgrade
   head` to create the rate-card and quote tables.
 
+### Multi-container shipment splitting
+
+- Split an existing container from a master shipment with authenticated
+  `POST /shipments/{shipment_id}/containers/{container_id}/split`, requiring
+  `job.create`. Supply a unique `child_reference_no`, the House Bill of Lading
+  as `house_bl`, and a reason (`customs_inspection`, `rollover`,
+  `partial_gate_in`, or `other`). Optional child-level `weight`, `volume`, and
+  `notes` can also be supplied.
+- The new sub-shipment shares the master's job/customer, route, mode, carrier,
+  vessel/voyage, status, commodity, and incoterm; it stores the House B/L and
+  selected container's type. Shipment-level weight/volume totals are not copied.
+  The existing container record is reassigned rather than cloned, preserving
+  its identity, free-time deadlines, and penalty rates. The master must retain
+  at least one container; its count and container type are recalculated.
+- Each split creates a completed work item and timeline audit events on both
+  shipments in the same database transaction. Retrieve split history from
+  authenticated `GET /shipments/{shipment_id}/split-work-items` (`job.view`);
+  the endpoint is organization-scoped and works for either the master or a
+  sub-shipment. Apply `alembic upgrade head` to add the parent-shipment link
+  and split-work-item table.
+
 ### AI-assisted document discrepancy review
 
 - The authenticated
