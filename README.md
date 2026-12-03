@@ -179,6 +179,36 @@ Interactive API documentation will be available at [http://127.0.0.1:8000/docs](
   sub-shipment. Apply `alembic upgrade head` to add the parent-shipment link
   and split-work-item table.
 
+### Shipment exception alerts
+
+- Every actual status transition made through `PATCH /shipments/{id}/status` or
+  an accepted carrier tracking webhook writes customer notifications to the
+  `message_queue` outbox in the same transaction as the shipment timeline
+  event. Duplicate tracking webhooks do not enqueue duplicate alerts. Messages
+  include the shipment reference, route, previous/new status, and an available
+  tracking location. Operator notes are not sent to customers; exception-hold
+  emails use a rich HTML layout.
+- Set `SHIPMENT_ALERT_CHANNELS` in `apps/api/.env` to a comma-separated
+  selection of `email`, `sms`, or `whatsapp` (default: `email`). Recipients
+  come from the linked customer's email and phone fields. Configure SMTP using
+  the existing `SMTP_*` settings for email. For Twilio, configure
+  `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM_NUMBER` for SMS;
+  WhatsApp additionally uses `TWILIO_WHATSAPP_FROM` and an approved
+  `TWILIO_WHATSAPP_CONTENT_SID` template containing a single `{{1}}` variable
+  for the notification text. The queue is retained if a selected provider is
+  not configured, and the API logs that delivery is paused rather than
+  blocking shipment operations.
+- The worker polls queued messages, claims batches safely across API workers,
+  retries transient delivery errors with exponential backoff (up to five
+  attempts), and records sent/failed status and provider IDs. Enable Twilio
+  only after confirming the customer phone numbers and approved messaging
+  templates/consent for your account.
+- `EXCEPTION_HOLD` can be entered from any non-delivered shipment status.
+  Recovery can return to the held status or advance to its normal next
+  transition; the previous status is recorded, and existing customs clearance
+  checks still apply. Exception holds and their release both generate alerts.
+  Apply `alembic upgrade head` to create the queue and hold-state fields.
+
 ### AI-assisted document discrepancy review
 
 - The authenticated

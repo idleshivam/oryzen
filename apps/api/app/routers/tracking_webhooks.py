@@ -20,6 +20,7 @@ from app.services.tracking_webhooks import (
     NormalizedTrackingEvent,
     normalize_tracking_payload,
 )
+from app.services.notification_manager import enqueue_shipment_status_alerts
 
 
 router = APIRouter(tags=["carrier tracking integrations"])
@@ -303,17 +304,26 @@ def ingest_tracking_webhook(
             resulting_status=shipment.status,
         )
         db.add(tracking_event)
-        db.add(
-            TimelineEvent(
-                shipment_id=shipment.id,
-                stage=shipment.status,
-                title=title,
-                description=event_description,
-                location=event.location,
-                actor="system:tracking_webhook",
-                occurred_at=event.occurred_at,
-            )
+        timeline_event = TimelineEvent(
+            shipment_id=shipment.id,
+            stage=shipment.status,
+            title=title,
+            description=event_description,
+            location=event.location,
+            actor="system:tracking_webhook",
+            occurred_at=event.occurred_at,
         )
+        db.add(timeline_event)
+        if transitioned and target_status is not None:
+            db.flush()
+            enqueue_shipment_status_alerts(
+                db,
+                shipment,
+                timeline_event,
+                previous_status,
+                target_status,
+                location=event.location,
+            )
 
         try:
             db.commit()

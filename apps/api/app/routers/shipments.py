@@ -25,6 +25,7 @@ from app.services.customs_readiness import (
     customs_are_cleared,
     customs_duties_match,
 )
+from app.services.notification_manager import enqueue_shipment_status_alerts
 
 router = APIRouter()
 
@@ -42,6 +43,23 @@ SHIPMENT_TRANSITIONS = {
     "Out for Delivery": ("Delivered",),
     "Delivered": (),
 }
+
+
+def allowed_shipment_transitions(shipment: Shipment) -> tuple[str, ...]:
+    if shipment.status == "EXCEPTION_HOLD":
+        previous_status = shipment.exception_previous_status
+        if previous_status is None:
+            return ()
+        return tuple(
+            dict.fromkeys(
+                (previous_status, *SHIPMENT_TRANSITIONS.get(previous_status, ()))
+            )
+        )
+
+    transitions = SHIPMENT_TRANSITIONS.get(shipment.status, ())
+    if shipment.status != "Delivered":
+        return (*transitions, "EXCEPTION_HOLD")
+    return transitions
 
 
 @router.patch("/shipments/{shipment_id}/status")
@@ -64,13 +82,18 @@ def transition_shipment(
     if not shipment:
         raise HTTPException(status_code=404, detail="Shipment not found")
 
-    allowed = SHIPMENT_TRANSITIONS.get(shipment.status, ())
+    allowed = allowed_shipment_transitions(shipment)
     if payload.status not in allowed:
+        reported_allowed = (
+            allowed
+            if shipment.status == "EXCEPTION_HOLD"
+            else SHIPMENT_TRANSITIONS.get(shipment.status, ())
+        )
         raise HTTPException(
             status_code=409,
             detail={
                 "message": f"Cannot transition shipment from '{shipment.status}' to '{payload.status}'",
-                "allowed_transitions": list(allowed),
+                "allowed_transitions": list(reported_allowed),
             },
         )
 
@@ -89,22 +112,39 @@ def transition_shipment(
 
     previous_status = shipment.status
     shipment.status = payload.status
-    db.add(
-        TimelineEvent(
-            shipment_id=shipment.id,
-            stage=payload.status,
-            title=f"Shipment moved to {payload.status}",
-            description=payload.note or f"Previous status: {previous_status}",
-            location=payload.location,
-            occurred_at=datetime.utcnow(),
-        )
+    if payload.status == "EXCEPTION_HOLD":
+        shipment.exception_previous_status = previous_status
+    elif previous_status == "EXCEPTION_HOLD":
+        shipment.exception_previous_status = None
+
+    timeline_event = TimelineEvent(
+        shipment_id=shipment.id,
+        stage=payload.status,
+        title=(
+            "Shipment placed on exception hold"
+            if payload.status == "EXCEPTION_HOLD"
+            else f"Shipment moved to {payload.status}"
+        ),
+        description=payload.note or f"Previous status: {previous_status}",
+        location=payload.location,
+        occurred_at=datetime.utcnow(),
+    )
+    db.add(timeline_event)
+    db.flush()
+    enqueue_shipment_status_alerts(
+        db,
+        shipment,
+        timeline_event,
+        previous_status,
+        payload.status,
+        location=payload.location,
     )
     db.commit()
     return {
         "shipment_id": shipment.id,
         "previous_status": previous_status,
         "status": shipment.status,
-        "allowed_transitions": list(SHIPMENT_TRANSITIONS[payload.status]),
+        "allowed_transitions": list(allowed_shipment_transitions(shipment)),
     }
 
 

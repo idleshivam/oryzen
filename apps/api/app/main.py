@@ -20,6 +20,11 @@ from app.services.email_digest import (
     email_digest_configured,
     run_email_digest_scheduler,
 )
+from app.services.notification_manager import (
+    notification_delivery_configured,
+    run_message_queue_scheduler,
+    selected_shipment_alert_channels,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -27,22 +32,34 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    scheduler_task = None
+    scheduler_tasks = []
     if email_digest_configured():
-        scheduler_task = asyncio.create_task(run_email_digest_scheduler())
+        scheduler_tasks.append(
+            asyncio.create_task(run_email_digest_scheduler())
+        )
     elif os.getenv("EMAIL_DIGEST_ENABLED", "true").casefold() != "true":
         logger.info("Daily email digest scheduler is disabled by configuration")
     else:
         logger.warning(
             "Daily email digest scheduler is disabled; configure SMTP_HOST and SMTP_FROM"
         )
+    if notification_delivery_configured():
+        scheduler_tasks.append(
+            asyncio.create_task(run_message_queue_scheduler())
+        )
+    elif selected_shipment_alert_channels():
+        logger.warning(
+            "Shipment alert queue will retain messages until its configured "
+            "SMTP or Twilio provider is available"
+        )
     try:
         yield
     finally:
-        if scheduler_task:
-            scheduler_task.cancel()
+        for task in scheduler_tasks:
+            task.cancel()
+        for task in scheduler_tasks:
             try:
-                await scheduler_task
+                await task
             except asyncio.CancelledError:
                 pass
 

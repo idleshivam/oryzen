@@ -21,3 +21,4 @@ from app.models.container import ShipmentContainer
 from app.models.finance import ShipmentInvoice, ShipmentChargeItem
 from app.models.freight_quote import FreightRateCard, FreightQuote
 from app.models.shipment_split import ShipmentSplitWorkItem
+from app.models.message_queue import MessageQueue

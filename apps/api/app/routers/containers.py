@@ -94,6 +94,7 @@ def split_container_to_sub_shipment(
         parent_shipment_id=parent.id,
         reference_no=child_reference_no,
         status=parent.status,
+        exception_previous_status=parent.exception_previous_status,
         mode=parent.mode,
         origin=parent.origin,
         destination=parent.destination,

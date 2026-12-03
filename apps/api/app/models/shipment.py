@@ -36,6 +36,11 @@ class Shipment(Base):
         default="Draft"
     )
 
+    exception_previous_status: Mapped[str | None] = mapped_column(
+        String(50),
+        nullable=True,
+    )
+
     mode: Mapped[str] = mapped_column(
         String(50)
     )
