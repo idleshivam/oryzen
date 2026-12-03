@@ -4,13 +4,15 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.auth import get_db
+from app.core.auth import get_db, require_permission
 from app.models.customs import (
     CustomsClearance,
     CustomsDutyLineItem,
     CustomsTariffRate,
 )
 from app.models.document import ShipmentDocument
+from app.models.employee import Employee
+from app.models.job import Job
 from app.models.shipment import Shipment
 from app.models.timeline import TimelineEvent
 from app.schemas.customs import (
@@ -32,11 +34,21 @@ from app.schemas.document import (
     ShipmentDocumentCreate,
     ShipmentDocumentResponse,
 )
+from app.schemas.document_discrepancy import (
+    DiscrepancyFactsExtractionRequest,
+    DocumentDiscrepancyResponse,
+)
 from app.schemas.timeline import (
     TimelineEventCreate,
     TimelineEventResponse,
 )
 from app.services.document_extraction import extract_document_fields
+from app.services.document_discrepancy import (
+    COMPARISON_DOCUMENT_TYPES,
+    get_latest_discrepancy_report,
+    latest_comparison_documents,
+    process_document_for_discrepancies,
+)
 from app.services.customs_duties import calculate_customs_duty
 from app.services.customs_readiness import (
     build_document_checklist,
@@ -426,16 +438,25 @@ def review_shipment_document(
 def ingest_and_extract_shipment_document(
     shipment_id: int,
     payload: DocumentExtractionRequest,
+    employee: Employee = Depends(require_permission("customs.update")),
     db: Session = Depends(get_db),
 ):
-    shipment = db.query(Shipment).filter(Shipment.id == shipment_id).first()
+    shipment = (
+        db.query(Shipment)
+        .join(Job, Shipment.job_id == Job.id)
+        .filter(
+            Shipment.id == shipment_id,
+            Job.organization_id == employee.organization_id,
+        )
+        .first()
+    )
     if not shipment:
         raise HTTPException(status_code=404, detail="Shipment not found")
 
     extracted_fields = extract_document_fields(
         payload.doc_type, payload.extracted_text
     )
-    if not extracted_fields:
+    if not extracted_fields and payload.doc_type not in COMPARISON_DOCUMENT_TYPES:
         raise HTTPException(
             status_code=422,
             detail="No supported labeled fields were found in the document text",
@@ -516,12 +537,122 @@ def ingest_and_extract_shipment_document(
     db.add(document)
     db.commit()
     db.refresh(document)
+    discrepancy_report = process_document_for_discrepancies(
+        db,
+        shipment_id,
+        document,
+        payload.extracted_text,
+    )
     return {
         "document": document,
         "extracted_fields": extracted_fields,
         "updated_shipment_fields": sorted(updated_shipment_fields),
         "updated_customs_fields": sorted(updated_customs_fields),
+        "discrepancy_analysis": discrepancy_report,
     }
+
+
+@router.get(
+    "/shipments/{shipment_id}/documents/discrepancies",
+    response_model=DocumentDiscrepancyResponse,
+)
+def get_document_discrepancies(
+    shipment_id: int,
+    employee: Employee = Depends(require_permission("customs.view")),
+    db: Session = Depends(get_db),
+):
+    shipment = (
+        db.query(Shipment)
+        .join(Job, Shipment.job_id == Job.id)
+        .filter(
+            Shipment.id == shipment_id,
+            Job.organization_id == employee.organization_id,
+        )
+        .first()
+    )
+    if not shipment:
+        raise HTTPException(status_code=404, detail="Shipment not found")
+
+    latest_by_type = latest_comparison_documents(db, shipment_id)
+    latest_document_ids = sorted(
+        document.id for document in latest_by_type.values()
+    )
+    report = get_latest_discrepancy_report(db, shipment_id)
+    if report and report.document_ids == latest_document_ids:
+        return report
+
+    return DocumentDiscrepancyResponse(
+        shipment_id=shipment_id,
+        status="pending",
+        summary="Waiting for extracted facts from all comparison documents.",
+        missing_document_types=[
+            doc_type
+            for doc_type in COMPARISON_DOCUMENT_TYPES
+            if (
+                doc_type not in latest_by_type
+                or not latest_by_type[doc_type].extracted_data
+            )
+        ],
+        document_ids=latest_document_ids,
+        findings=[],
+        model_name=None,
+        error_message=None,
+        created_at=None,
+    )
+
+
+@router.post(
+    "/shipments/{shipment_id}/documents/{document_id}/discrepancies/retry",
+    response_model=DocumentDiscrepancyResponse,
+)
+def retry_document_discrepancy_extraction(
+    shipment_id: int,
+    document_id: int,
+    payload: DiscrepancyFactsExtractionRequest,
+    employee: Employee = Depends(require_permission("customs.update")),
+    db: Session = Depends(get_db),
+):
+    shipment = (
+        db.query(Shipment)
+        .join(Job, Shipment.job_id == Job.id)
+        .filter(
+            Shipment.id == shipment_id,
+            Job.organization_id == employee.organization_id,
+        )
+        .first()
+    )
+    if not shipment:
+        raise HTTPException(status_code=404, detail="Shipment not found")
+
+    document = (
+        db.query(ShipmentDocument)
+        .filter(
+            ShipmentDocument.id == document_id,
+            ShipmentDocument.shipment_id == shipment_id,
+        )
+        .first()
+    )
+    if not document:
+        raise HTTPException(status_code=404, detail="Shipment document not found")
+    if document.doc_type not in COMPARISON_DOCUMENT_TYPES:
+        raise HTTPException(
+            status_code=422,
+            detail="Discrepancy extraction supports Bill of Lading, "
+            "Commercial Invoice, and Packing List documents",
+        )
+
+    report = process_document_for_discrepancies(
+        db,
+        shipment_id,
+        document,
+        payload.extracted_text,
+    )
+    if report is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Document type is not supported for discrepancy extraction",
+        )
+    return report
 
 
 @router.get(

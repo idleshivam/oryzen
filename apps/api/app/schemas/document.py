@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.document_discrepancy import DocumentDiscrepancyResponse
 
 
 class ShipmentDocumentCreate(BaseModel):
@@ -32,10 +34,11 @@ class DocumentExtractionRequest(BaseModel):
         "Shipping Bill",
         "Bill of Lading",
         "Commercial Invoice",
+        "Packing List",
         "Customs Challan",
     ]
     file_url: str
-    extracted_text: str
+    extracted_text: str = Field(min_length=1, max_length=80000)
     file_size: str | None = None
     uploaded_by: str | None = None
 
@@ -45,4 +48,5 @@ class DocumentExtractionResponse(BaseModel):
     extracted_fields: dict[str, str | int | float | datetime]
     updated_shipment_fields: list[str]
     updated_customs_fields: list[str]
+    discrepancy_analysis: DocumentDiscrepancyResponse | None = None
 

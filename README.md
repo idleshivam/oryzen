@@ -68,11 +68,11 @@ Interactive API documentation will be available at [http://127.0.0.1:8000/docs](
   at cost and are non-taxable. Agency services are taxable by default; configure
   the jurisdiction-appropriate rate per charge. Tax defaults to 0% until set.
 - `POST /shipments/{id}/documents/extract` records a Shipping Bill, Bill of
-  Lading, Commercial Invoice, or Customs Challan and maps supported labeled
-  fields into the shipment/customs record. Supply `name`, `doc_type`, `file_url`, and
-  `extracted_text`; the text should be produced by an OCR/text-extraction step
-  when the source is a scanned or binary document. The endpoint does not perform
-  OCR on uploaded files.
+  Lading, Commercial Invoice, Packing List, or Customs Challan and maps
+  supported labeled fields into the shipment/customs record. Supply `name`,
+  `doc_type`, `file_url`, and `extracted_text`; the text should be produced by
+  an OCR/text-extraction step when the source is a scanned or binary document.
+  The endpoint does not perform OCR on uploaded files.
 - `GET /shipments/{id}/customs/checklist` returns the required pre-filing
   documents for the clearance direction. Import requires Commercial Invoice,
   Packing List, Bill of Lading, and Certificate of Origin; Export requires
@@ -135,6 +135,30 @@ Interactive API documentation will be available at [http://127.0.0.1:8000/docs](
   and the API logs a warning. A database delivery claim prevents duplicate
   sends when multiple API workers run. Apply migrations with `alembic upgrade
   head` before starting the API.
+
+### AI-assisted document discrepancy review
+
+- The authenticated
+  `POST /shipments/{id}/documents/extract` endpoint accepts OCR text for a Bill
+  of Lading, Commercial Invoice, or Packing List. It first stores a structured
+  fact summary, then compares total weight, HTS codes, package count, consignee
+  details, and line-item descriptions/codes as soon as the latest facts for all
+  three document types are available. Findings are review flags only; they do
+  not automatically block customs filing.
+- Configure `GEMINI_API_KEY` and optionally `GEMINI_MODEL` (defaults to
+  `gemini-2.5-flash`) in `apps/api/.env`. When configured, the submitted OCR text
+  is sent to Google Gemini for structured fact extraction; the extracted
+  structured facts and comparison report are retained, but raw OCR text is not
+  stored by this pipeline. Do not enable the integration unless your
+  organization's document handling terms permit this processing.
+- `GET /shipments/{id}/documents/discrepancies` returns the latest analysis.
+  `POST /shipments/{id}/documents/{document_id}/discrepancies/retry` accepts
+  replacement OCR text for an individual comparison document and retries its
+  extraction. Both endpoints, and the extraction endpoint, require the
+  corresponding `customs.view` or `customs.update` permission and are scoped to
+  the caller's organization. Reports distinguish `pending`, `clear`, `flagged`,
+  `unavailable`, and `failed`; missing Gemini configuration can be addressed
+  and retried without retaining the original OCR text.
 
 ### 4. Start Web Application
 ```bash

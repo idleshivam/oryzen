@@ -35,9 +35,18 @@ DOCUMENT_FIELD_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
         "etd": ("etd", "estimated departure", "departure date"),
         "eta": ("eta", "estimated arrival", "arrival date"),
         "container_count": ("container count", "number of containers"),
+        "package_count": (
+            "package count",
+            "total packages",
+            "number of packages",
+            "no of packages",
+            "packages",
+        ),
         "container_type": ("container type",),
         "weight": ("gross weight", "weight"),
         "volume": ("volume", "measurement"),
+        "consignee_name": ("consignee name", "consignee"),
+        "consignee_address": ("consignee address", "delivery address"),
     },
     "Commercial Invoice": {
         "commodity": ("description of goods", "goods description", "commodity"),
@@ -45,6 +54,23 @@ DOCUMENT_FIELD_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
         "weight": ("gross weight", "weight"),
         "volume": ("volume", "measurement"),
         "assessable_value": ("invoice value", "total invoice amount", "total amount"),
+        "consignee_name": ("consignee name", "consignee"),
+        "consignee_address": ("consignee address", "delivery address"),
+    },
+    "Packing List": {
+        "package_count": (
+            "package count",
+            "total packages",
+            "number of packages",
+            "no of packages",
+            "packages",
+            "cartons",
+        ),
+        "weight": ("total gross weight", "gross weight", "total weight", "weight"),
+        "volume": ("total volume", "volume", "measurement"),
+        "commodity": ("description of goods", "goods description", "commodity"),
+        "consignee_name": ("consignee name", "consignee"),
+        "consignee_address": ("consignee address", "delivery address"),
     },
     "Customs Challan": {
         "duty_amount": (
@@ -115,7 +141,7 @@ def extract_document_fields(
             parsed_value = _parse_datetime(raw_value)
         elif field in {"assessable_value", "duty_amount"}:
             parsed_value = _parse_number(raw_value)
-        elif field == "container_count":
+        elif field in {"container_count", "package_count"}:
             count = re.search(r"\d+", raw_value)
             parsed_value = int(count.group()) if count else None
         else:

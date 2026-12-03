@@ -1,6 +1,7 @@
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy import DateTime, ForeignKey, JSON, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -53,6 +54,11 @@ class ShipmentDocument(Base):
         DateTime,
         default=datetime.utcnow,
         nullable=False,
+    )
+
+    extracted_data: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON,
+        nullable=True,
     )
 
     shipment: Mapped["Shipment"] = relationship(

@@ -15,6 +15,7 @@ from app.models.customs import (
 from app.models.tracking import TrackingEvent
 from app.models.client_portal import EmailDigestDelivery, ShipmentShareToken
 from app.models.document import ShipmentDocument
+from app.models.document_discrepancy import ShipmentDocumentDiscrepancyReport
 from app.models.timeline import TimelineEvent
 from app.models.container import ShipmentContainer
 from app.models.finance import ShipmentInvoice, ShipmentChargeItem

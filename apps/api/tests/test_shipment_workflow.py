@@ -50,6 +50,7 @@ def _upload_and_verify_document(client, shipment_id, doc_type):
 
 def test_shipment_lifecycle_requires_customs_clearance(client, seed_data):
     shipment_id = _create_shipment(client, seed_data, "LIFECYCLE-001")
+    headers = {"Authorization": f"Bearer {seed_data['token_a']}"}
 
     skipped_status = client.patch(
         f"/shipments/{shipment_id}/status", json={"status": "In Transit"}
@@ -143,6 +144,7 @@ def test_shipment_lifecycle_requires_customs_clearance(client, seed_data):
             "file_url": "https://files.example.test/customs-challan.txt",
             "extracted_text": "Total Duty: INR 3216.00",
         },
+        headers=headers,
     )
     assert challan.status_code == 201
     assert challan.json()["updated_customs_fields"] == ["duty_amount"]
@@ -238,6 +240,7 @@ def test_work_queue_returns_and_filters_actionable_tasks(client, seed_data):
 
 def test_document_extraction_populates_shipment_and_customs(client, seed_data):
     shipment_id = _create_shipment(client, seed_data, "DOCUMENT-001")
+    headers = {"Authorization": f"Bearer {seed_data['token_a']}"}
     bill_of_lading = client.post(
         f"/shipments/{shipment_id}/documents/extract",
         json={
@@ -253,6 +256,7 @@ def test_document_extraction_populates_shipment_and_customs(client, seed_data):
                 "Gross Weight: 12000 kg\n"
             ),
         },
+        headers=headers,
     )
     assert bill_of_lading.status_code == 201
     assert bill_of_lading.json()["updated_shipment_fields"] == [
@@ -276,6 +280,7 @@ def test_document_extraction_populates_shipment_and_customs(client, seed_data):
                 "Volume: 20 CBM\n"
             ),
         },
+        headers=headers,
     )
     assert invoice.status_code == 201
     shipment = client.get(f"/shipments/{shipment_id}").json()
@@ -297,6 +302,7 @@ def test_document_extraction_populates_shipment_and_customs(client, seed_data):
                 "Assessable Value: INR 250000\n"
             ),
         },
+        headers=headers,
     )
     assert shipping_bill.status_code == 201
     customs = client.get(f"/shipments/{shipment_id}/customs")
@@ -312,10 +318,11 @@ def test_document_extraction_rejects_unrecognized_text_without_saving(client, se
         f"/shipments/{shipment_id}/documents/extract",
         json={
             "name": "unknown.txt",
-            "doc_type": "Commercial Invoice",
+            "doc_type": "Shipping Bill",
             "file_url": "https://files.example.test/unknown.txt",
             "extracted_text": "This document has no known labels.",
         },
+        headers={"Authorization": f"Bearer {seed_data['token_a']}"},
     )
     assert response.status_code == 422
     documents = client.get(f"/shipments/{shipment_id}/documents")
