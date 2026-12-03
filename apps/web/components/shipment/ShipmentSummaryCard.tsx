@@ -3,9 +3,17 @@ import { SectionCard, Field, Badge } from "./ui";
 import type { BadgeVariant } from "./ui";
 
 const statusVariant: Record<string, BadgeVariant> = {
+  "Draft": "gray",
   "Booking Confirmed": "indigo",
+  "Cargo Received": "blue",
+  "Export Customs": "orange",
+  "Customs Filing Pending": "orange",
+  "Cleared": "green",
+  "Gate-in Pending": "purple",
   "In Transit": "blue",
   "At Port": "purple",
+  "Import Customs": "orange",
+  "Out for Delivery": "blue",
   "Customs Clearance": "orange",
   "Delivered": "green",
   "Delayed": "red",

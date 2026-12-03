@@ -1,11 +1,12 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, or_
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import and_, func, or_
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.auth import get_db
+from app.models.container import ShipmentContainer
 from app.models.customs import CustomsClearance
 from app.models.job import Job
 from app.models.shipment import Shipment
@@ -14,6 +15,11 @@ from app.models.shipment_assignment import ShipmentAssignment
 from app.models.timeline import TimelineEvent
 from app.schemas.shipment import ShipmentCreate, ShipmentStatusTransition
 from app.schemas.shipment_assignment import ShipmentAssignmentCreate
+from app.services.container_clocks import (
+    clock_escalation,
+    clock_hours_remaining,
+    clock_penalty_exposure,
+)
 
 router = APIRouter()
 
@@ -108,6 +114,8 @@ def get_work_queue(
         "customs_duty_unpaid",
         "customs_filing_pending",
         "gate_in_pending",
+        "demurrage_expiring",
+        "detention_expiring",
     ] | None = None,
     employee_id: int | None = None,
     db: Session = Depends(get_db),
@@ -144,6 +152,36 @@ def get_work_queue(
     )
     if employee_id is not None:
         query = query.join(ShipmentAssignment).filter(
+            ShipmentAssignment.employee_id == employee_id,
+            ShipmentAssignment.status == "Active",
+        )
+
+    now = datetime.utcnow()
+    cutoff = now + timedelta(hours=48)
+    container_query = (
+        db.query(ShipmentContainer)
+        .join(ShipmentContainer.shipment)
+        .options(joinedload(ShipmentContainer.shipment))
+        .filter(
+            or_(
+                and_(
+                    ShipmentContainer.demurrage_free_until.isnot(None),
+                    ShipmentContainer.demurrage_free_until < cutoff,
+                    ShipmentContainer.gated_out_date.is_(None),
+                ),
+                and_(
+                    ShipmentContainer.detention_free_until.isnot(None),
+                    ShipmentContainer.detention_free_until < cutoff,
+                    ShipmentContainer.empty_return_date.is_(None),
+                ),
+            )
+        )
+    )
+    if employee_id is not None:
+        container_query = container_query.join(
+            ShipmentAssignment,
+            ShipmentAssignment.shipment_id == ShipmentContainer.shipment_id,
+        ).filter(
             ShipmentAssignment.employee_id == employee_id,
             ShipmentAssignment.status == "Active",
         )
@@ -210,10 +248,89 @@ def get_work_queue(
                 }
             )
 
+    for container in container_query.distinct().all():
+        shipment = container.shipment
+        demurrage_deadline = (
+            container.demurrage_free_until or container.last_free_date
+        )
+        demurrage_level = clock_escalation(
+            demurrage_deadline, container.gated_out_date, now
+        )
+        if demurrage_level:
+            tasks.append(
+                {
+                    "id": f"{container.id}:demurrage_expiring",
+                    "task_type": "demurrage_expiring",
+                    "action": "Gate out before demurrage",
+                    "shipment_id": shipment.id,
+                    "reference_no": shipment.reference_no,
+                    "container_id": container.id,
+                    "container_number": container.container_number,
+                    "shipment_status": shipment.status,
+                    "priority": demurrage_level.title(),
+                    "escalation_level": demurrage_level,
+                    "detail": (
+                        f"Port free time expires in "
+                        f"{clock_hours_remaining(demurrage_deadline, now=now):g} hours"
+                        if demurrage_level == "WARNING"
+                        else "Port free time has expired; gate out immediately"
+                    ),
+                    "due_date": demurrage_deadline,
+                    "daily_penalty_rate": container.daily_demurrage_rate,
+                    "rate_currency": container.rate_currency,
+                    "penalty_exposure": clock_penalty_exposure(
+                        demurrage_deadline,
+                        container.daily_demurrage_rate,
+                        container.gated_out_date,
+                        now,
+                    ),
+                }
+            )
+
+        detention_level = clock_escalation(
+            container.detention_free_until, container.empty_return_date, now
+        )
+        if detention_level:
+            tasks.append(
+                {
+                    "id": f"{container.id}:detention_expiring",
+                    "task_type": "detention_expiring",
+                    "action": "Return empty container",
+                    "shipment_id": shipment.id,
+                    "reference_no": shipment.reference_no,
+                    "container_id": container.id,
+                    "container_number": container.container_number,
+                    "shipment_status": shipment.status,
+                    "priority": detention_level.title(),
+                    "escalation_level": detention_level,
+                    "detail": (
+                        f"Carrier free time expires in "
+                        f"{clock_hours_remaining(container.detention_free_until, now=now):g} hours"
+                        if detention_level == "WARNING"
+                        else "Carrier free time has expired; return the empty container immediately"
+                    ),
+                    "due_date": container.detention_free_until,
+                    "daily_penalty_rate": container.daily_detention_rate,
+                    "rate_currency": container.rate_currency,
+                    "penalty_exposure": clock_penalty_exposure(
+                        container.detention_free_until,
+                        container.daily_detention_rate,
+                        container.empty_return_date,
+                        now,
+                    ),
+                }
+            )
+
     if task_type is not None:
         tasks = [task for task in tasks if task["task_type"] == task_type]
 
-    priority_rank = {"High": 0, "Medium": 1, "Low": 2}
+    priority_rank = {
+        "Critical": 0,
+        "High": 1,
+        "Warning": 2,
+        "Medium": 3,
+        "Low": 4,
+    }
     tasks.sort(
         key=lambda task: (
             priority_rank[task["priority"]],
@@ -475,8 +592,50 @@ def get_shipment(
                 "free_days": c.free_days,
                 "discharge_date": c.discharge_date.strftime("%Y-%m-%d") if c.discharge_date else None,
                 "last_free_date": c.last_free_date.strftime("%Y-%m-%d") if c.last_free_date else None,
+                "demurrage_free_until": (
+                    c.demurrage_free_until.strftime("%Y-%m-%d")
+                    if c.demurrage_free_until
+                    else None
+                ),
+                "daily_demurrage_rate": c.daily_demurrage_rate,
+                "demurrage_penalty_exposure": clock_penalty_exposure(
+                    c.demurrage_free_until or c.last_free_date,
+                    c.daily_demurrage_rate,
+                    c.gated_out_date,
+                ),
+                "demurrage_escalation": clock_escalation(
+                    c.demurrage_free_until or c.last_free_date,
+                    c.gated_out_date,
+                ),
+                "detention_free_days": c.detention_free_days,
+                "detention_free_until": (
+                    c.detention_free_until.strftime("%Y-%m-%d")
+                    if c.detention_free_until
+                    else None
+                ),
+                "detention_penalty_exposure": clock_penalty_exposure(
+                    c.detention_free_until,
+                    c.daily_detention_rate,
+                    c.empty_return_date,
+                ),
+                "detention_escalation": clock_escalation(
+                    c.detention_free_until,
+                    c.empty_return_date,
+                ),
                 "status": c.status,
                 "daily_rate": c.daily_detention_rate,
+                "daily_detention_rate": c.daily_detention_rate,
+                "rate_currency": c.rate_currency,
+                "gated_out_date": (
+                    c.gated_out_date.strftime("%Y-%m-%d")
+                    if c.gated_out_date
+                    else None
+                ),
+                "empty_return_date": (
+                    c.empty_return_date.strftime("%Y-%m-%d")
+                    if c.empty_return_date
+                    else None
+                ),
                 "return_depot": c.return_depot or "—",
             }
             for c in shipment.containers
@@ -486,6 +645,7 @@ def get_shipment(
             "total_cost": round(sum(ch.buy_amount for ch in shipment.charges), 2),
             "gross_profit": round(sum(ch.sell_amount for ch in shipment.charges) - sum(ch.buy_amount for ch in shipment.charges), 2),
             "margin_percentage": round(((sum(ch.sell_amount for ch in shipment.charges) - sum(ch.buy_amount for ch in shipment.charges)) / sum(ch.sell_amount for ch in shipment.charges) * 100.0) if sum(ch.sell_amount for ch in shipment.charges) > 0 else 0.0, 1),
+            "tax_collected": round(sum(ch.tax_amount for ch in shipment.charges), 2),
             "invoices": [
                 {
                     "id": str(inv.id),
@@ -502,10 +662,14 @@ def get_shipment(
                     "id": str(ch.id),
                     "category": ch.category,
                     "description": ch.description,
+                    "cost_amount": ch.cost_amount,
                     "buy_amount": ch.buy_amount,
                     "sell_amount": ch.sell_amount,
                     "currency": ch.currency,
                     "is_disbursement": ch.is_disbursement,
+                    "taxable": ch.taxable,
+                    "tax_rate_percent": ch.tax_rate_percent,
+                    "tax_amount": ch.tax_amount,
                 }
                 for ch in shipment.charges
             ],

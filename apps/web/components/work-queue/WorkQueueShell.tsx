@@ -37,7 +37,7 @@ function EmptyState({ roleLabel }: { roleLabel: string }) {
         </svg>
       </div>
       <div>
-        <p className="text-sm font-semibold text-gray-700">No shipments in queue</p>
+        <p className="text-sm font-semibold text-gray-700">No work items in queue</p>
         <p className="text-xs text-gray-400 mt-1">
           No items match the current filter for {roleLabel}. Try switching the assignee or role.
         </p>
@@ -101,7 +101,7 @@ export function WorkQueueShell({ items }: WorkQueueShellProps = {}) {
                 : `${assigneeFilter}'s Queue`}
             </h1>
             <p className="text-xs text-gray-400 mt-1">
-              {roleConfig.contextMessage} · {filteredItems.length} shipment{filteredItems.length !== 1 ? "s" : ""}
+              {roleConfig.contextMessage} · {filteredItems.length} work item{filteredItems.length !== 1 ? "s" : ""}
             </p>
           </div>
           <div className="hidden sm:flex items-center gap-1.5 text-xs text-gray-400">

@@ -28,10 +28,24 @@ def add_shipment_container(
     if not shipment:
         raise HTTPException(status_code=404, detail="Shipment not found")
 
-    # Compute last free date automatically if discharge_date is provided and last_free_date is not
-    last_free = payload.last_free_date
-    if payload.discharge_date and not last_free:
-        last_free = payload.discharge_date + timedelta(days=payload.free_days)
+    demurrage_free_until = (
+        payload.demurrage_free_until
+        or payload.last_free_date
+        or (
+            payload.discharge_date + timedelta(days=payload.free_days)
+            if payload.discharge_date
+            else None
+        )
+    )
+    detention_free_until = payload.detention_free_until
+    if (
+        detention_free_until is None
+        and payload.gated_out_date
+        and payload.detention_free_days is not None
+    ):
+        detention_free_until = payload.gated_out_date + timedelta(
+            days=payload.detention_free_days
+        )
 
     container = ShipmentContainer(
         shipment_id=shipment_id,
@@ -42,12 +56,17 @@ def add_shipment_container(
         payload_weight=payload.payload_weight,
         free_days=payload.free_days,
         discharge_date=payload.discharge_date,
-        last_free_date=last_free,
+        last_free_date=demurrage_free_until,
+        demurrage_free_until=demurrage_free_until,
+        daily_demurrage_rate=payload.daily_demurrage_rate,
+        detention_free_days=payload.detention_free_days,
+        detention_free_until=detention_free_until,
         gated_out_date=payload.gated_out_date,
         empty_return_date=payload.empty_return_date,
         return_depot=payload.return_depot,
         status=payload.status,
         daily_detention_rate=payload.daily_detention_rate,
+        rate_currency=payload.rate_currency.upper(),
     )
 
     db.add(container)
@@ -100,13 +119,54 @@ def update_shipment_container(
     update_data = payload.model_dump(exclude_unset=True)
     if "container_number" in update_data and update_data["container_number"]:
         update_data["container_number"] = update_data["container_number"].strip().upper()
+    if "rate_currency" in update_data and update_data["rate_currency"]:
+        update_data["rate_currency"] = update_data["rate_currency"].strip().upper()
 
+    explicit_demurrage_deadline = (
+        "demurrage_free_until" in update_data or "last_free_date" in update_data
+    )
+    explicit_detention_deadline = "detention_free_until" in update_data
+    previous_detention_deadline = container.detention_free_until
+    detention_deadline_was_derived = (
+        container.gated_out_date is not None
+        and container.detention_free_days is not None
+        and previous_detention_deadline
+        == container.gated_out_date
+        + timedelta(days=container.detention_free_days)
+    )
     for field, val in update_data.items():
         setattr(container, field, val)
 
-    # Recompute last free date if discharge date or free days changed
-    if container.discharge_date and not container.last_free_date:
-        container.last_free_date = container.discharge_date + timedelta(days=container.free_days)
+    if "last_free_date" in update_data and "demurrage_free_until" not in update_data:
+        container.demurrage_free_until = update_data["last_free_date"]
+    elif "demurrage_free_until" in update_data:
+        container.last_free_date = update_data["demurrage_free_until"]
+    elif not explicit_demurrage_deadline and (
+        "discharge_date" in update_data or "free_days" in update_data
+    ):
+        container.demurrage_free_until = (
+            container.discharge_date + timedelta(days=container.free_days)
+            if container.discharge_date
+            else None
+        )
+        container.last_free_date = container.demurrage_free_until
+
+    if not explicit_detention_deadline and (
+        "detention_free_days" in update_data
+        or (
+            "gated_out_date" in update_data
+            and (
+                previous_detention_deadline is None
+                or detention_deadline_was_derived
+            )
+        )
+    ):
+        container.detention_free_until = (
+            container.gated_out_date
+            + timedelta(days=container.detention_free_days)
+            if container.gated_out_date and container.detention_free_days is not None
+            else None
+        )
 
     db.commit()
     db.refresh(container)

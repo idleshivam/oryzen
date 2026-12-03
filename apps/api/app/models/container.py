@@ -60,6 +60,27 @@ class ShipmentContainer(Base):
         nullable=True,
     )
 
+    demurrage_free_until: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True,
+    )
+
+    daily_demurrage_rate: Mapped[float] = mapped_column(
+        Float,
+        default=0.0,
+        nullable=False,
+    )
+
+    detention_free_days: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    detention_free_until: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True,
+    )
+
     gated_out_date: Mapped[datetime | None] = mapped_column(
         DateTime,
         nullable=True,
@@ -85,6 +106,12 @@ class ShipmentContainer(Base):
     daily_detention_rate: Mapped[float] = mapped_column(
         Float,
         default=150.0,
+        nullable=False,
+    )
+
+    rate_currency: Mapped[str] = mapped_column(
+        String(10),
+        default="USD",
         nullable=False,
     )
 

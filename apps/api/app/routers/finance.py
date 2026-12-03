@@ -1,5 +1,5 @@
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_db
@@ -36,9 +36,11 @@ def add_charge_item(
         category=payload.category,
         description=payload.description,
         currency=payload.currency,
-        buy_amount=payload.buy_amount,
+        buy_amount=payload.cost_amount,
         sell_amount=payload.sell_amount,
         is_disbursement=payload.is_disbursement,
+        taxable=payload.taxable,
+        tax_rate_percent=payload.tax_rate_percent,
     )
     db.add(charge)
     db.commit()
@@ -94,8 +96,11 @@ def get_financial_summary(
     total_cost = sum(c.buy_amount for c in charges)
     gross_profit = total_revenue - total_cost
     margin_pct = (gross_profit / total_revenue * 100.0) if total_revenue > 0 else 0.0
+    tax_collected = sum(c.tax_amount for c in charges)
 
-    total_invoiced = sum(inv.total_amount for inv in invoices if inv.status != "Cancelled")
+    total_invoiced = sum(
+        inv.total_amount for inv in invoices if inv.status != "Cancelled"
+    )
     total_paid = sum(inv.total_amount for inv in invoices if inv.status == "Paid")
     outstanding = total_invoiced - total_paid
 
@@ -105,6 +110,7 @@ def get_financial_summary(
         total_cost=round(total_cost, 2),
         gross_profit=round(gross_profit, 2),
         margin_percentage=round(margin_pct, 1),
+        tax_collected=round(tax_collected, 2),
         total_invoiced=round(total_invoiced, 2),
         total_paid=round(total_paid, 2),
         outstanding_balance=round(outstanding, 2),
@@ -119,7 +125,7 @@ def get_financial_summary(
 def create_invoice(
     shipment_id: int,
     payload: ShipmentInvoiceCreate,
-    charge_item_ids: list[int] | None = None,
+    charge_item_ids: list[int] | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
     shipment = db.query(Shipment).filter(Shipment.id == shipment_id).first()
@@ -133,7 +139,7 @@ def create_invoice(
     if charge_item_ids:
         charges_query = charges_query.filter(ShipmentChargeItem.id.in_(charge_item_ids))
     charges = charges_query.all()
-    total = sum(c.sell_amount for c in charges)
+    total = sum(c.sell_amount + c.tax_amount for c in charges)
 
     invoice = ShipmentInvoice(
         shipment_id=shipment_id,

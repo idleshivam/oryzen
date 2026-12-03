@@ -14,9 +14,13 @@ export interface ChargeItem {
   category: string;
   description: string;
   buy_amount: number;
+  cost_amount?: number;
   sell_amount: number;
   currency: string;
   is_disbursement: boolean;
+  taxable?: boolean;
+  tax_rate_percent?: number;
+  tax_amount?: number;
 }
 
 export interface FinancialsData {
@@ -24,6 +28,7 @@ export interface FinancialsData {
   total_cost: number;
   gross_profit: number;
   margin_percentage: number;
+  tax_collected?: number;
   invoices: InvoiceItem[];
   charges: ChargeItem[];
 }
@@ -104,7 +109,7 @@ export function FinancialsCard({ financials }: Props) {
       }
     >
       {/* Financial KPI bar */}
-      <div className="grid grid-cols-3 gap-3 mb-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
         <div className="p-3 bg-gray-50 border border-gray-100 rounded-xl text-center">
           <p className="text-[11px] font-medium text-gray-400 uppercase tracking-wider">Revenue</p>
           <p className="text-base font-bold text-gray-900 mt-0.5">
@@ -112,9 +117,15 @@ export function FinancialsCard({ financials }: Props) {
           </p>
         </div>
         <div className="p-3 bg-gray-50 border border-gray-100 rounded-xl text-center">
-          <p className="text-[11px] font-medium text-gray-400 uppercase tracking-wider">Cost (Buy)</p>
+          <p className="text-[11px] font-medium text-gray-400 uppercase tracking-wider">Cost</p>
           <p className="text-base font-bold text-gray-900 mt-0.5">
             ${data.total_cost.toLocaleString()}
+          </p>
+        </div>
+        <div className="p-3 bg-amber-50/60 border border-amber-100 rounded-xl text-center">
+          <p className="text-[11px] font-medium text-amber-700 uppercase tracking-wider">Tax</p>
+          <p className="text-base font-bold text-amber-700 mt-0.5">
+            ${(data.tax_collected ?? 0).toLocaleString()}
           </p>
         </div>
         <div className="p-3 bg-emerald-50/60 border border-emerald-100 rounded-xl text-center">
@@ -131,25 +142,37 @@ export function FinancialsCard({ financials }: Props) {
           <thead>
             <tr className="border-b border-gray-100 text-gray-400 font-semibold uppercase text-[10px] tracking-wider">
               <th className="pb-2">Description</th>
-              <th className="pb-2 text-right">Buy</th>
+              <th className="pb-2 text-right">Cost</th>
               <th className="pb-2 text-right">Sell</th>
+              <th className="pb-2 text-right">Tax</th>
               <th className="pb-2 text-right">Net</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-50">
             {data.charges.map((ch) => {
-              const diff = ch.sell_amount - ch.buy_amount;
+              const costAmount = ch.cost_amount ?? ch.buy_amount;
+              const taxAmount = ch.tax_amount ?? 0;
+              const diff = ch.sell_amount - costAmount;
               return (
                 <tr key={ch.id} className="hover:bg-gray-50/50">
                   <td className="py-2.5">
                     <span className="font-medium text-gray-800 block truncate">{ch.description}</span>
-                    <span className="text-[10px] text-gray-400">{ch.category}</span>
+                    <span className="text-[10px] text-gray-400">
+                      {ch.category} · {ch.is_disbursement
+                        ? "Pass-through · no markup/tax"
+                        : (ch.taxable ?? !ch.is_disbursement)
+                        ? `Taxable service · ${ch.tax_rate_percent ?? 0}%`
+                        : "Non-taxable service"}
+                    </span>
                   </td>
                   <td className="py-2.5 text-right font-mono text-gray-500">
-                    ${ch.buy_amount.toFixed(2)}
+                    ${costAmount.toFixed(2)}
                   </td>
                   <td className="py-2.5 text-right font-mono font-medium text-gray-800">
                     ${ch.sell_amount.toFixed(2)}
+                  </td>
+                  <td className="py-2.5 text-right font-mono text-gray-500">
+                    ${taxAmount.toFixed(2)}
                   </td>
                   <td className="py-2.5 text-right font-mono font-semibold text-emerald-600">
                     +${diff.toFixed(2)}

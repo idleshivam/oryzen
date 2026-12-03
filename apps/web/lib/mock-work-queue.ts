@@ -4,11 +4,17 @@
 export type WQPriority = "High" | "Medium" | "Low";
 export type WQHealth = "On Track" | "At Risk" | "Critical" | "Delayed";
 export type WQStage =
+  | "Draft"
   | "Booking Confirmed"
   | "Cargo Received"
   | "Export Customs"
+  | "Customs Filing Pending"
+  | "Cleared"
+  | "Gate-in Pending"
   | "In Transit"
   | "At Port"
+  | "Import Customs"
+  | "Out for Delivery"
   | "Import Customs"
   | "Out for Delivery"
   | "Delivered";
@@ -40,6 +46,7 @@ export interface WQAssignee {
 
 export interface WQItem {
   id: string;
+  queueItemId?: string;
   referenceNo: string;
   customer: string;
   origin: string;

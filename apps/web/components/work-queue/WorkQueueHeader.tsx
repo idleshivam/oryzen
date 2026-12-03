@@ -89,7 +89,7 @@ export function WorkQueueHeader({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search shipments…"
+              placeholder="Search work items…"
               className="pl-8 pr-3 py-1.5 rounded-lg border border-gray-200 bg-gray-50 text-xs text-gray-700 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent w-44 transition-all"
             />
           </div>

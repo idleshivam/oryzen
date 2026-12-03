@@ -1,5 +1,5 @@
 // ─── Work Queue Priority Group ────────────────────────────────────────────────
-// Collapsible group of shipment rows for a single priority level.
+// Collapsible group of work items for a single priority level.
 // Role-aware: passes column config down to each row.
 
 "use client";
@@ -34,7 +34,7 @@ export function WorkQueueGroup({
         className="w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-inset"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        aria-label={`${priority} priority group — ${items.length} shipments`}
+        aria-label={`${priority} priority group — ${items.length} work items`}
       >
         <PriorityGroupHeader priority={priority} count={items.length} isOpen={open} />
       </button>
@@ -44,7 +44,7 @@ export function WorkQueueGroup({
         <div>
           {items.map((item) => (
             <WorkQueueRow
-              key={item.id}
+              key={item.queueItemId ?? item.id}
               item={item}
               columns={columns}
               onPreview={onPreview}

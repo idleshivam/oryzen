@@ -1,4 +1,5 @@
-import { mockShipment } from "@/lib/mock-shipment";
+import { isShipmentStatus, mockShipment } from "@/lib/mock-shipment";
+import Link from "next/link";
 import { getShipment } from "@/lib/api";
 
 import { ShipmentSummaryCard } from "@/components/shipment/ShipmentSummaryCard";
@@ -30,7 +31,9 @@ export default async function ShipmentWorkspacePage({
         ...mockShipment.summary,
         id: String(shipment.id),
         referenceNo: shipment.reference_no,
-        status: shipment.status,
+        status: isShipmentStatus(shipment.status)
+          ? shipment.status
+          : mockShipment.summary.status,
         mode: shipment.mode as typeof mockShipment.summary.mode,
         origin: shipment.origin,
         destination: shipment.destination,
@@ -85,21 +88,21 @@ export default async function ShipmentWorkspacePage({
         <div className="max-w-screen-xl mx-auto px-6 h-14 flex items-center justify-between gap-4">
           {/* Left: breadcrumb */}
           <nav className="flex items-center gap-1.5 text-sm text-gray-400 min-w-0">
-            <a
+            <Link
               href="/"
               className="font-semibold text-gray-800 hover:text-blue-600 transition-colors"
             >
               Oryzen
-            </a>
+            </Link>
 
             <span>/</span>
 
-            <a
+            <Link
               href="/"
               className="hover:text-gray-600 transition-colors"
             >
               Work Queue
-            </a>
+            </Link>
 
             <span>/</span>
 

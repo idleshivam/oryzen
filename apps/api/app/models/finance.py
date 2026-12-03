@@ -112,6 +112,7 @@ class ShipmentChargeItem(Base):
     )
 
     buy_amount: Mapped[float] = mapped_column(
+        "cost_amount",
         Float,
         default=0.0,
         nullable=False,  # Cost / Payable
@@ -129,6 +130,18 @@ class ShipmentChargeItem(Base):
         nullable=False,  # Pass-through duty/port costs with 0 margin
     )
 
+    taxable: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+
+    tax_rate_percent: Mapped[float] = mapped_column(
+        Float,
+        default=0.0,
+        nullable=False,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
         default=datetime.utcnow,
@@ -142,4 +155,18 @@ class ShipmentChargeItem(Base):
     invoice: Mapped["ShipmentInvoice | None"] = relationship(
         back_populates="charge_items"
     )
+
+    @property
+    def cost_amount(self) -> float:
+        return self.buy_amount
+
+    @cost_amount.setter
+    def cost_amount(self, value: float) -> None:
+        self.buy_amount = value
+
+    @property
+    def tax_amount(self) -> float:
+        if not self.taxable or self.is_disbursement:
+            return 0.0
+        return round(self.sell_amount * self.tax_rate_percent / 100, 2)
 

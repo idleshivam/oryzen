@@ -1,13 +1,28 @@
 // ─── Mock Shipment Data ──────────────────────────────────────────────────────
 // Used exclusively by the Shipment Workspace page during development.
 
-export type ShipmentStatus =
-  | "Booking Confirmed"
-  | "In Transit"
-  | "At Port"
-  | "Customs Clearance"
-  | "Delivered"
-  | "Delayed";
+export const SHIPMENT_STATUSES = [
+  "Draft",
+  "Booking Confirmed",
+  "Cargo Received",
+  "Export Customs",
+  "Customs Filing Pending",
+  "Cleared",
+  "Gate-in Pending",
+  "In Transit",
+  "At Port",
+  "Import Customs",
+  "Out for Delivery",
+  "Customs Clearance",
+  "Delivered",
+  "Delayed",
+] as const;
+
+export type ShipmentStatus = (typeof SHIPMENT_STATUSES)[number];
+
+export function isShipmentStatus(status: string): status is ShipmentStatus {
+  return SHIPMENT_STATUSES.includes(status as ShipmentStatus);
+}
 
 export type DocumentStatus = "Received" | "Pending" | "Approved" | "Rejected";
 export type TaskStatus = "Done" | "In Progress" | "Pending" | "Blocked";

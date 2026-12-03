@@ -90,8 +90,20 @@ export interface Shipment {
     free_days: number;
     discharge_date: string | null;
     last_free_date: string | null;
+    demurrage_free_until?: string | null;
+    daily_demurrage_rate?: number;
+    demurrage_penalty_exposure?: number;
+    demurrage_escalation?: "CRITICAL" | "WARNING" | null;
+    detention_free_days?: number | null;
+    detention_free_until?: string | null;
+    detention_penalty_exposure?: number;
+    detention_escalation?: "CRITICAL" | "WARNING" | null;
+    gated_out_date?: string | null;
+    empty_return_date?: string | null;
     status: string;
     daily_rate: number;
+    daily_detention_rate?: number;
+    rate_currency?: string;
     return_depot: string;
   }>;
   financials?: {
@@ -99,6 +111,7 @@ export interface Shipment {
     total_cost: number;
     gross_profit: number;
     margin_percentage: number;
+    tax_collected?: number;
     invoices: Array<{
       id: string;
       invoice_number: string;
@@ -111,11 +124,46 @@ export interface Shipment {
       id: string;
       category: string;
       description: string;
+      cost_amount?: number;
       buy_amount: number;
       sell_amount: number;
       currency: string;
       is_disbursement: boolean;
+      taxable?: boolean;
+      tax_rate_percent?: number;
+      tax_amount?: number;
     }>;
+  };
+}
+
+export function mapContainerEscalationToWQItem(
+  task: ContainerEscalationTask,
+  shipment: ShipmentListItem,
+): WQItem {
+  const item = mapShipmentToWQItem(shipment);
+  const dueDate = new Date(task.due_date);
+  const daysUntilDue = Math.ceil(
+    (dueDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24),
+  );
+  const severity = task.escalation_level;
+
+  return {
+    ...item,
+    queueItemId: task.id,
+    priority: severity === "CRITICAL" ? "High" : "Medium",
+    health: severity === "CRITICAL" ? "Critical" : "At Risk",
+    healthScore: severity === "CRITICAL" ? 20 : 50,
+    dueDate: dueDate.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+    daysUntilDue,
+    nextActionVerb: task.action,
+    nextActionDetail: (
+      `Container ${task.container_number} · ${task.detail} · Exposure ${task.rate_currency} ${task.penalty_exposure.toFixed(2)} ` +
+      `· ${task.rate_currency} ${task.daily_penalty_rate.toFixed(2)}/day`
+    ),
+    waitingOn: "No One",
+    blockerNote: dueDate.getTime() <= Date.now()
+      ? "Free time has expired"
+      : undefined,
   };
 }
 
@@ -147,6 +195,41 @@ export interface ShipmentListItem {
     code: string;
   } | null;
   assignments?: ShipmentAssignmentInfo[];
+}
+
+export interface ContainerEscalationTask {
+  id: string;
+  task_type: "demurrage_expiring" | "detention_expiring";
+  action: string;
+  shipment_id: number;
+  container_id: number;
+  container_number: string;
+  escalation_level: "CRITICAL" | "WARNING";
+  detail: string;
+  due_date: string;
+  daily_penalty_rate: number;
+  penalty_exposure: number;
+  rate_currency: string;
+}
+
+export async function getContainerEscalationTasks(): Promise<ContainerEscalationTask[]> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/work-queue`, {
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      console.warn(`Work queue fetch returned status ${response.status}`);
+      return [];
+    }
+    const data = await response.json();
+    return (data.tasks as ContainerEscalationTask[]).filter((task) =>
+      task.task_type === "demurrage_expiring" ||
+      task.task_type === "detention_expiring"
+    );
+  } catch (err) {
+    console.warn("Failed to fetch container escalations from API:", err);
+    return [];
+  }
 }
 
 export async function getShipment(id: number): Promise<Shipment | null> {
@@ -208,6 +291,7 @@ export function mapShipmentToWQItem(s: ShipmentListItem): WQItem {
       daysUntilDue = Math.round(diffMs / (1000 * 60 * 60 * 24));
       dueDateStr = etaDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
     }
+
   }
 
   // Derive health
@@ -218,9 +302,13 @@ export function mapShipmentToWQItem(s: ShipmentListItem): WQItem {
 
   // Determine stage
   const validStages: WQStage[] = [
+    "Draft",
     "Booking Confirmed",
     "Cargo Received",
     "Export Customs",
+    "Customs Filing Pending",
+    "Cleared",
+    "Gate-in Pending",
     "In Transit",
     "At Port",
     "Import Customs",

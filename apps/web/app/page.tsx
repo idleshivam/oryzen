@@ -1,6 +1,11 @@
 import type { Metadata } from "next";
 import { WorkQueueShell } from "@/components/work-queue/WorkQueueShell";
-import { getShipments, mapShipmentToWQItem } from "@/lib/api";
+import {
+  getContainerEscalationTasks,
+  getShipments,
+  mapContainerEscalationToWQItem,
+  mapShipmentToWQItem,
+} from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
@@ -11,9 +16,22 @@ export const metadata: Metadata = {
 };
 
 export default async function WorkQueuePage() {
-  const backendShipments = await getShipments();
+  const [backendShipments, containerTasks] = await Promise.all([
+    getShipments(),
+    getContainerEscalationTasks(),
+  ]);
   const items = backendShipments.length > 0
-    ? backendShipments.map(mapShipmentToWQItem)
+    ? [
+        ...backendShipments.map(mapShipmentToWQItem),
+        ...containerTasks.flatMap((task) => {
+          const shipment = backendShipments.find(
+            (item) => item.id === task.shipment_id,
+          );
+          return shipment
+            ? [mapContainerEscalationToWQItem(task, shipment)]
+            : [];
+        }),
+      ]
     : undefined;
 
   return (

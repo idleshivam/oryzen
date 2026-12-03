@@ -8,8 +8,20 @@ export interface ContainerItem {
   free_days: number;
   discharge_date: string | null;
   last_free_date: string | null;
+  demurrage_free_until?: string | null;
+  daily_demurrage_rate?: number;
+  demurrage_penalty_exposure?: number;
+  demurrage_escalation?: "CRITICAL" | "WARNING" | null;
+  detention_free_days?: number | null;
+  detention_free_until?: string | null;
+  detention_penalty_exposure?: number;
+  detention_escalation?: "CRITICAL" | "WARNING" | null;
+  gated_out_date?: string | null;
+  empty_return_date?: string | null;
   status: string;
   daily_rate: number;
+  daily_detention_rate?: number;
+  rate_currency?: string;
   return_depot: string;
 }
 
@@ -59,15 +71,23 @@ export function ContainersCard({ containers }: Props) {
     >
       <div className="space-y-3">
         {items.map((c) => {
-          // Calculate remaining free days
+          const demurrageUntil = c.demurrage_free_until ?? c.last_free_date;
+          const escalation =
+            c.demurrage_escalation === "CRITICAL" ||
+            c.detention_escalation === "CRITICAL"
+              ? "CRITICAL"
+              : c.demurrage_escalation === "WARNING" ||
+                  c.detention_escalation === "WARNING"
+                ? "WARNING"
+                : null;
           let daysLeft: number | null = null;
-          let isAtRisk = false;
-          if (c.last_free_date) {
-            const freeUntil = new Date(c.last_free_date);
+          let isAtRisk = Boolean(escalation);
+          if (demurrageUntil) {
+            const freeUntil = new Date(demurrageUntil);
             const today = new Date();
             const diffMs = freeUntil.getTime() - today.getTime();
             daysLeft = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-            if (daysLeft <= 3) isAtRisk = true;
+            if (c.gated_out_date == null && daysLeft <= 2) isAtRisk = true;
           }
 
           return (
@@ -85,7 +105,7 @@ export function ContainersCard({ containers }: Props) {
                   </span>
                 </div>
                 <Badge
-                  label={c.status}
+                  label={escalation ?? c.status}
                   variant={isAtRisk ? "red" : c.status.includes("Returned") ? "green" : "blue"}
                 />
               </div>
@@ -102,7 +122,7 @@ export function ContainersCard({ containers }: Props) {
                 <div>
                   <span className="text-gray-400 block text-[11px]">Last Free Day</span>
                   <span className={`font-semibold ${isAtRisk ? "text-red-600" : "text-gray-900"}`}>
-                    {c.last_free_date || "—"}
+                    {demurrageUntil || "—"}
                   </span>
                 </div>
                 <div>
@@ -128,6 +148,22 @@ export function ContainersCard({ containers }: Props) {
                   <span className="truncate">{c.return_depot}</span>
                 </div>
               )}
+              <div className="mt-3 grid grid-cols-2 gap-3 border-t border-gray-100 pt-3 text-xs">
+                <div>
+                  <span className="block text-[11px] text-gray-400">Port demurrage exposure</span>
+                  <span className="font-semibold text-gray-700">
+                    {(c.rate_currency ?? "USD")} {(c.demurrage_penalty_exposure ?? 0).toFixed(2)} accrued · {(c.rate_currency ?? "USD")} {(
+                      c.daily_demurrage_rate ?? 0
+                    ).toFixed(2)}/day
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[11px] text-gray-400">Carrier detention</span>
+                  <span className="font-semibold text-gray-700">
+                    {c.detention_free_until ?? "No carrier deadline"} · {(c.rate_currency ?? "USD")} {(c.detention_penalty_exposure ?? 0).toFixed(2)} accrued · {(c.rate_currency ?? "USD")} {(c.daily_detention_rate ?? c.daily_rate).toFixed(2)}/day
+                  </span>
+                </div>
+              </div>
             </div>
           );
         })}

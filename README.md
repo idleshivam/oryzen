@@ -54,8 +54,19 @@ Interactive API documentation will be available at [http://127.0.0.1:8000/docs](
   `Cleared` only after customs reaches Out of Charge and assessed duty is paid.
   Every transition adds a timeline event.
 - `GET /work-queue` returns actionable customs-filing, unpaid-duty, and gate-in
-  tasks, prioritized by urgency. Filter with `task_type` and/or `employee_id`
+  tasks plus container demurrage/detention escalations, prioritized by urgency.
+  Container clocks escalate to `WARNING` under 48 hours and `CRITICAL` at 24
+  hours or less / once overdue. Filter with `task_type` and/or `employee_id`
   (active shipment assignments only).
+- Container deadlines may be entered directly as `demurrage_free_until` and
+  `detention_free_until`, or derived from `discharge_date` + `free_days` and
+  `gated_out_date` + `detention_free_days`. Responses include accrued exposure,
+  daily rates, and escalation levels. Exposure rounds any partial overdue day up
+  to a full day and stops when the container is gated out / returned empty.
+- Charge items accept `cost_amount` (legacy `buy_amount` is still accepted),
+  `sell_amount`, and `tax_rate_percent`. Pass-through disbursements must be billed
+  at cost and are non-taxable. Agency services are taxable by default; configure
+  the jurisdiction-appropriate rate per charge. Tax defaults to 0% until set.
 - `POST /shipments/{id}/documents/extract` records a Shipping Bill, Bill of
   Lading, or Commercial Invoice and maps supported labeled fields into the
   shipment/customs record. Supply `name`, `doc_type`, `file_url`, and

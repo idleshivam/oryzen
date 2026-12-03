@@ -55,7 +55,7 @@ const tileIcon = {
 
 export function WorkQueueStatsBar({ stats, visibleTiles }: Props) {
   const tileData: Record<string, { label: string; value: number | string; sub: string; accent: string; critical: boolean }> = {
-    total:    { label: "Active Shipments", value: stats.totalShipments,  sub: "In your queue",         accent: "border-t-blue-500",    critical: false },
+    total:    { label: "Active Work Items", value: stats.totalShipments,  sub: "In your queue",         accent: "border-t-blue-500",    critical: false },
     critical: { label: "Critical",         value: stats.critical,         sub: "Immediate action needed", accent: "border-t-red-500",     critical: stats.critical > 0 },
     atRisk:   { label: "At Risk",          value: stats.atRisk,           sub: "Close monitoring needed", accent: "border-t-amber-400",   critical: false },
     overdue:  { label: "Overdue Actions",  value: stats.overdueActions,   sub: "Past deadline",          accent: "border-t-orange-500",  critical: stats.overdueActions > 0 },
