@@ -35,9 +35,9 @@ class CustomsClearance(Base):
         nullable=True,
     )
 
-    port_code: Mapped[str] = mapped_column(
+    port_code: Mapped[str | None] = mapped_column(
         String(20),
-        nullable=False,  # e.g., "INNSA1", "INBOM4", "USLAX"
+        nullable=True,  # e.g., "INNSA1", "INBOM4", "USLAX"
     )
 
     customs_house: Mapped[str | None] = mapped_column(

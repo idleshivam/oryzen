@@ -1,12 +1,29 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel
+
+
+ShipmentStatus = Literal[
+    "Draft",
+    "Booking Confirmed",
+    "Cargo Received",
+    "Export Customs",
+    "Customs Filing Pending",
+    "Cleared",
+    "Gate-in Pending",
+    "In Transit",
+    "At Port",
+    "Import Customs",
+    "Out for Delivery",
+    "Delivered",
+]
 
 
 class ShipmentCreate(BaseModel):
     job_id: int
     reference_no: str
-    status: str = "Booking Confirmed"
+    status: ShipmentStatus = "Draft"
     mode: str
     origin: str
     destination: str
@@ -22,3 +39,9 @@ class ShipmentCreate(BaseModel):
     volume: str | None = None
     commodity: str | None = None
     incoterm: str | None = None
+
+
+class ShipmentStatusTransition(BaseModel):
+    status: str
+    note: str | None = None
+    location: str | None = None

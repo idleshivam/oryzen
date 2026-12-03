@@ -12,6 +12,8 @@ from app.schemas.customs import (
     CustomsClearanceUpdate,
 )
 from app.schemas.document import (
+    DocumentExtractionRequest,
+    DocumentExtractionResponse,
     ShipmentDocumentCreate,
     ShipmentDocumentResponse,
 )
@@ -19,6 +21,7 @@ from app.schemas.timeline import (
     TimelineEventCreate,
     TimelineEventResponse,
 )
+from app.services.document_extraction import extract_document_fields
 
 router = APIRouter(tags=["customs & tracking"])
 
@@ -151,6 +154,103 @@ def add_shipment_document(
     db.commit()
     db.refresh(doc)
     return doc
+
+
+@router.post(
+    "/shipments/{shipment_id}/documents/extract",
+    response_model=DocumentExtractionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def ingest_and_extract_shipment_document(
+    shipment_id: int,
+    payload: DocumentExtractionRequest,
+    db: Session = Depends(get_db),
+):
+    shipment = db.query(Shipment).filter(Shipment.id == shipment_id).first()
+    if not shipment:
+        raise HTTPException(status_code=404, detail="Shipment not found")
+
+    extracted_fields = extract_document_fields(
+        payload.doc_type, payload.extracted_text
+    )
+    if not extracted_fields:
+        raise HTTPException(
+            status_code=422,
+            detail="No supported labeled fields were found in the document text",
+        )
+
+    shipment_fields = {
+        "bl",
+        "carrier",
+        "vessel",
+        "voyage_no",
+        "origin",
+        "destination",
+        "etd",
+        "eta",
+        "container_count",
+        "container_type",
+        "weight",
+        "volume",
+        "commodity",
+        "incoterm",
+    }
+    customs_fields = {
+        "document_number",
+        "filing_date",
+        "port_code",
+        "customs_house",
+        "assessable_value",
+        "duty_amount",
+    }
+
+    updated_shipment_fields = []
+    for field in shipment_fields.intersection(extracted_fields):
+        setattr(shipment, field, extracted_fields[field])
+        updated_shipment_fields.append(field)
+
+    clearance = shipment.customs_clearance
+    updated_customs_fields = []
+    if payload.doc_type == "Shipping Bill":
+        customs_updates = {
+            field: extracted_fields[field]
+            for field in customs_fields.intersection(extracted_fields)
+        }
+        customs_updates["filing_type"] = "Export"
+        if clearance:
+            for field, value in customs_updates.items():
+                setattr(clearance, field, value)
+                updated_customs_fields.append(field)
+        else:
+            clearance = CustomsClearance(
+                shipment_id=shipment.id,
+                **customs_updates,
+            )
+            db.add(clearance)
+            updated_customs_fields.extend(customs_updates)
+    elif payload.doc_type == "Commercial Invoice" and clearance:
+        if "assessable_value" in extracted_fields:
+            clearance.assessable_value = extracted_fields["assessable_value"]
+            updated_customs_fields.append("assessable_value")
+
+    document = ShipmentDocument(
+        shipment_id=shipment_id,
+        name=payload.name,
+        doc_type=payload.doc_type,
+        file_url=payload.file_url,
+        file_size=payload.file_size,
+        status="Received",
+        uploaded_by=payload.uploaded_by,
+    )
+    db.add(document)
+    db.commit()
+    db.refresh(document)
+    return {
+        "document": document,
+        "extracted_fields": extracted_fields,
+        "updated_shipment_fields": sorted(updated_shipment_fields),
+        "updated_customs_fields": sorted(updated_customs_fields),
+    }
 
 
 @router.get(

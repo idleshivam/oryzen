@@ -34,7 +34,7 @@ class CustomsClearanceResponse(BaseModel):
     filing_type: str
     document_number: str | None
     filing_date: datetime | None
-    port_code: str
+    port_code: str | None
     customs_house: str | None
     status: str
     assessable_value: float | None

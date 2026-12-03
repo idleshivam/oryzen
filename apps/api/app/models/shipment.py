@@ -27,7 +27,7 @@ class Shipment(Base):
 
     status: Mapped[str] = mapped_column(
         String(50),
-        default="Booking Confirmed"
+        default="Draft"
     )
 
     mode: Mapped[str] = mapped_column(

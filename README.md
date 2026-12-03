@@ -46,6 +46,23 @@ uvicorn app.main:app --reload --port 8000
 ```
 Interactive API documentation will be available at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
 
+### Shipment operations API
+
+- New shipments start in `Draft`. Advance them with `PATCH /shipments/{id}/status`
+  through `Draft -> Customs Filing Pending -> Cleared -> Gate-in Pending ->
+  In Transit -> Delivered`. Statuses cannot be skipped; a shipment can move to
+  `Cleared` only after customs reaches Out of Charge and assessed duty is paid.
+  Every transition adds a timeline event.
+- `GET /work-queue` returns actionable customs-filing, unpaid-duty, and gate-in
+  tasks, prioritized by urgency. Filter with `task_type` and/or `employee_id`
+  (active shipment assignments only).
+- `POST /shipments/{id}/documents/extract` records a Shipping Bill, Bill of
+  Lading, or Commercial Invoice and maps supported labeled fields into the
+  shipment/customs record. Supply `name`, `doc_type`, `file_url`, and
+  `extracted_text`; the text should be produced by an OCR/text-extraction step
+  when the source is a scanned or binary document. The endpoint does not perform
+  OCR on uploaded files.
+
 ### 4. Start Web Application
 ```bash
 cd apps/web

@@ -1,24 +1,227 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from datetime import datetime
+from typing import Literal
 
-from app.database import SessionLocal
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session, selectinload
+
+from app.core.auth import get_db
+from app.models.customs import CustomsClearance
 from app.models.job import Job
 from app.models.shipment import Shipment
 from app.models.employee import Employee
 from app.models.shipment_assignment import ShipmentAssignment
-from app.schemas.shipment import ShipmentCreate
+from app.models.timeline import TimelineEvent
+from app.schemas.shipment import ShipmentCreate, ShipmentStatusTransition
 from app.schemas.shipment_assignment import ShipmentAssignmentCreate
 
 router = APIRouter()
 
+SHIPMENT_TRANSITIONS = {
+    "Draft": ("Customs Filing Pending",),
+    "Booking Confirmed": ("Customs Filing Pending",),
+    "Cargo Received": ("Customs Filing Pending",),
+    "Export Customs": ("Customs Filing Pending",),
+    "At Port": ("Import Customs",),
+    "Import Customs": ("Cleared",),
+    "Customs Filing Pending": ("Cleared",),
+    "Cleared": ("Gate-in Pending",),
+    "Gate-in Pending": ("In Transit",),
+    "In Transit": ("Delivered",),
+    "Out for Delivery": ("Delivered",),
+    "Delivered": (),
+}
 
-def get_db():
-    db = SessionLocal()
 
-    try:
-        yield db
-    finally:
-        db.close()
+def _customs_are_cleared(clearance: CustomsClearance | None) -> bool:
+    if not clearance:
+        return False
+    status = clearance.status.casefold()
+    duty_is_paid = (
+        clearance.duty_amount is None
+        or clearance.duty_amount <= 0
+        or clearance.duty_paid_at is not None
+        or status in {"duty paid", "out of charge"}
+    )
+    return duty_is_paid and (
+        clearance.out_of_charge_at is not None or status == "out of charge"
+    )
+
+
+@router.patch("/shipments/{shipment_id}/status")
+def transition_shipment(
+    shipment_id: int,
+    payload: ShipmentStatusTransition,
+    db: Session = Depends(get_db),
+):
+    shipment = (
+        db.query(Shipment)
+        .options(selectinload(Shipment.customs_clearance))
+        .filter(Shipment.id == shipment_id)
+        .first()
+    )
+    if not shipment:
+        raise HTTPException(status_code=404, detail="Shipment not found")
+
+    allowed = SHIPMENT_TRANSITIONS.get(shipment.status, ())
+    if payload.status not in allowed:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": f"Cannot transition shipment from '{shipment.status}' to '{payload.status}'",
+                "allowed_transitions": list(allowed),
+            },
+        )
+
+    if payload.status == "Cleared" and not _customs_are_cleared(
+        shipment.customs_clearance
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Customs must be cleared and any assessed duty paid before the shipment can advance",
+        )
+
+    previous_status = shipment.status
+    shipment.status = payload.status
+    db.add(
+        TimelineEvent(
+            shipment_id=shipment.id,
+            stage=payload.status,
+            title=f"Shipment moved to {payload.status}",
+            description=payload.note or f"Previous status: {previous_status}",
+            location=payload.location,
+            occurred_at=datetime.utcnow(),
+        )
+    )
+    db.commit()
+    return {
+        "shipment_id": shipment.id,
+        "previous_status": previous_status,
+        "status": shipment.status,
+        "allowed_transitions": list(SHIPMENT_TRANSITIONS[payload.status]),
+    }
+
+
+@router.get("/work-queue")
+def get_work_queue(
+    task_type: Literal[
+        "customs_duty_unpaid",
+        "customs_filing_pending",
+        "gate_in_pending",
+    ] | None = None,
+    employee_id: int | None = None,
+    db: Session = Depends(get_db),
+):
+    unpaid_duty_shipments = (
+        db.query(CustomsClearance.shipment_id)
+        .filter(
+            CustomsClearance.duty_amount > 0,
+            CustomsClearance.duty_paid_at.is_(None),
+            func.lower(CustomsClearance.status).notin_(
+                ["duty paid", "out of charge"]
+            ),
+        )
+    )
+    query = (
+        db.query(Shipment)
+        .options(
+            selectinload(Shipment.customs_clearance),
+            selectinload(Shipment.assignments),
+        )
+        .filter(
+            or_(
+                Shipment.status.in_(
+                    [
+                        "Customs Filing Pending",
+                        "Export Customs",
+                        "Import Customs",
+                        "Gate-in Pending",
+                    ]
+                ),
+                Shipment.id.in_(unpaid_duty_shipments),
+            )
+        )
+    )
+    if employee_id is not None:
+        query = query.join(ShipmentAssignment).filter(
+            ShipmentAssignment.employee_id == employee_id,
+            ShipmentAssignment.status == "Active",
+        )
+
+    tasks: list[dict] = []
+    for shipment in query.distinct().all():
+        clearance = shipment.customs_clearance
+        if (
+            clearance
+            and clearance.duty_amount is not None
+            and clearance.duty_amount > 0
+            and clearance.duty_paid_at is None
+            and clearance.status.casefold() not in {"duty paid", "out of charge"}
+        ):
+            tasks.append(
+                {
+                    "id": f"{shipment.id}:customs_duty_unpaid",
+                    "task_type": "customs_duty_unpaid",
+                    "action": "Customs duty unpaid",
+                    "shipment_id": shipment.id,
+                    "reference_no": shipment.reference_no,
+                    "shipment_status": shipment.status,
+                    "priority": "High",
+                    "detail": f"Pay assessed customs duty of {clearance.duty_amount:g}",
+                    "due_date": shipment.eta,
+                }
+            )
+
+        if shipment.status in {
+            "Customs Filing Pending",
+            "Export Customs",
+            "Import Customs",
+        } and (
+            not clearance
+            or clearance.status.casefold()
+            not in {"filed", "assessment complete", "duty paid", "out of charge"}
+        ):
+            tasks.append(
+                {
+                    "id": f"{shipment.id}:customs_filing_pending",
+                    "task_type": "customs_filing_pending",
+                    "action": "Customs filing pending",
+                    "shipment_id": shipment.id,
+                    "reference_no": shipment.reference_no,
+                    "shipment_status": shipment.status,
+                    "priority": "High",
+                    "detail": "Complete and submit the customs filing",
+                    "due_date": shipment.eta,
+                }
+            )
+
+        if shipment.status == "Gate-in Pending":
+            tasks.append(
+                {
+                    "id": f"{shipment.id}:gate_in_pending",
+                    "task_type": "gate_in_pending",
+                    "action": "Gate-in pending",
+                    "shipment_id": shipment.id,
+                    "reference_no": shipment.reference_no,
+                    "shipment_status": shipment.status,
+                    "priority": "Medium",
+                    "detail": "Record cargo gate-in to move the shipment into transit",
+                    "due_date": shipment.etd,
+                }
+            )
+
+    if task_type is not None:
+        tasks = [task for task in tasks if task["task_type"] == task_type]
+
+    priority_rank = {"High": 0, "Medium": 1, "Low": 2}
+    tasks.sort(
+        key=lambda task: (
+            priority_rank[task["priority"]],
+            task["due_date"].isoformat() if task["due_date"] else "9999",
+            task["shipment_id"],
+        )
+    )
+    return {"count": len(tasks), "tasks": tasks}
 
 
 @router.post("/shipments")

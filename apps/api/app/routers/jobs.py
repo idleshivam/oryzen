@@ -1,21 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.database import SessionLocal
+from app.core.auth import get_db
 from app.models.job import Job
 from app.models.organization import Organization
 from app.models.customer import Customer
 from app.schemas.job import JobCreate, JobResponse
 
 router = APIRouter()
-
-
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
 
 
 @router.post("/jobs", response_model=JobResponse)
