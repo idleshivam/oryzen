@@ -1,29 +1,40 @@
 import type { ShipmentDocument, DocumentStatus } from "@/lib/mock-shipment";
+import type { CustomsChecklist } from "@/lib/api";
 import { SectionCard, Badge } from "./ui";
 import type { BadgeVariant } from "./ui";
 
 const statusVariant: Record<DocumentStatus, BadgeVariant> = {
   Approved: "green",
+  Verified: "green",
   Received: "blue",
   Pending:  "yellow",
   Rejected: "red",
 };
 
 const typeIcon: Record<string, string> = {
-  BL:           "📄",
-  Invoice:      "🧾",
+  "Bill of Lading": "📄",
+  "Commercial Invoice": "🧾",
   "Packing List": "📦",
-  CO:           "🏛️",
+  "Certificate of Origin": "🏛️",
+  "Shipping Bill": "📄",
+  "Customs Challan": "🔍",
   Customs:      "🔍",
   ISF:          "📝",
 };
 
 interface Props {
   documents: ShipmentDocument[];
+  checklist?: CustomsChecklist;
 }
 
-export function DocumentsCard({ documents }: Props) {
-  const approved = documents.filter((d) => d.status === "Approved").length;
+export function DocumentsCard({ documents, checklist }: Props) {
+  const verified = checklist
+    ? checklist.required_documents.filter((item) => item.status === "Verified").length
+    : documents.filter((document) =>
+        document.status === "Approved" || document.status === "Verified",
+      ).length;
+  const total = checklist?.required_documents.length ?? documents.length;
+  const completion = total === 0 ? 0 : (verified / total) * 100;
 
   return (
     <SectionCard
@@ -31,7 +42,9 @@ export function DocumentsCard({ documents }: Props) {
       icon={<span>📁</span>}
       action={
         <span className="text-xs text-gray-400">
-          {approved}/{documents.length} approved
+          {checklist
+            ? `${verified}/${total} required verified`
+            : `${verified}/${total} approved`}
         </span>
       }
     >
@@ -40,12 +53,50 @@ export function DocumentsCard({ documents }: Props) {
         <div className="h-1.5 w-full bg-gray-100 rounded-full overflow-hidden">
           <div
             className="h-full bg-emerald-400 rounded-full transition-all"
-            style={{ width: `${(approved / documents.length) * 100}%` }}
+            style={{ width: `${completion}%` }}
           />
         </div>
       </div>
 
+      {checklist && (
+        <div className="mb-4 rounded-lg border border-gray-100 bg-gray-50 p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-xs font-semibold text-gray-700">
+              {checklist.direction} pre-filing checklist
+            </p>
+            <Badge
+              label={checklist.ready ? "Ready" : "Incomplete"}
+              variant={checklist.ready ? "green" : "yellow"}
+            />
+          </div>
+          <div className="space-y-1.5">
+            {checklist.required_documents.map((item) => (
+              <div
+                key={item.doc_type}
+                className="flex items-center justify-between gap-2 text-xs"
+              >
+                <span className="text-gray-600">{item.doc_type}</span>
+                <span
+                  className={
+                    item.status === "Verified"
+                      ? "font-medium text-emerald-700"
+                      : item.status === "Rejected"
+                        ? "font-medium text-red-600"
+                        : "text-gray-400"
+                  }
+                >
+                  {item.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="space-y-2">
+        {documents.length === 0 && (
+          <p className="py-2 text-sm text-gray-400">No documents uploaded yet.</p>
+        )}
         {documents.map((doc) => (
           <div
             key={doc.id}

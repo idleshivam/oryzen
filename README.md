@@ -68,11 +68,32 @@ Interactive API documentation will be available at [http://127.0.0.1:8000/docs](
   at cost and are non-taxable. Agency services are taxable by default; configure
   the jurisdiction-appropriate rate per charge. Tax defaults to 0% until set.
 - `POST /shipments/{id}/documents/extract` records a Shipping Bill, Bill of
-  Lading, or Commercial Invoice and maps supported labeled fields into the
-  shipment/customs record. Supply `name`, `doc_type`, `file_url`, and
+  Lading, Commercial Invoice, or Customs Challan and maps supported labeled
+  fields into the shipment/customs record. Supply `name`, `doc_type`, `file_url`, and
   `extracted_text`; the text should be produced by an OCR/text-extraction step
   when the source is a scanned or binary document. The endpoint does not perform
   OCR on uploaded files.
+- `GET /shipments/{id}/customs/checklist` returns the required pre-filing
+  documents for the clearance direction. Import requires Commercial Invoice,
+  Packing List, Bill of Lading, and Certificate of Origin; Export requires
+  Commercial Invoice, Packing List, Shipping Bill, and Certificate of Origin.
+  Uploads start as `Received`; use `PATCH /shipments/{id}/documents/{document_id}`
+  with `{"status":"Verified"}` after review. Customs cannot move to `Cleared`
+  until every required document is verified.
+- Maintain jurisdiction-specific tariff entries with `POST /customs/tariffs`,
+  look them up with `GET /customs/tariffs?country_code=IN&hs_code=...`, and
+  update rates with `PATCH /customs/tariffs/{tariff_id}`. Rates are not seeded:
+  load current official rates for the jurisdiction before calculating.
+- Add each shipment's classified goods with
+  `POST /shipments/{id}/customs/duty-lines` using an HS code and assessable
+  value. Duty estimates calculate BCD and Cess on assessable value, then GST on
+  assessable value plus BCD and Cess, rounding components to two decimals.
+  Other levies (for example, surcharge) are not included. Ingest a Customs
+  Challan with `POST /shipments/{id}/documents/extract` to compare its extracted
+  duty amount against the calculated total. Customs cannot move to `Cleared`
+  until at least one duty line exists and the calculated and challan totals
+  match within 0.01, in addition to the existing duty payment and Out of Charge
+  checks. Estimates depend on maintaining accurate, current local tariff data.
 
 ### 4. Start Web Application
 ```bash

@@ -9,7 +9,6 @@ class ShipmentDocumentCreate(BaseModel):
     doc_type: str
     file_url: str
     file_size: str | None = None
-    status: str = "Pending"
     uploaded_by: str | None = None
 
 
@@ -29,7 +28,12 @@ class ShipmentDocumentResponse(BaseModel):
 
 class DocumentExtractionRequest(BaseModel):
     name: str
-    doc_type: Literal["Shipping Bill", "Bill of Lading", "Commercial Invoice"]
+    doc_type: Literal[
+        "Shipping Bill",
+        "Bill of Lading",
+        "Commercial Invoice",
+        "Customs Challan",
+    ]
     file_url: str
     extracted_text: str
     file_size: str | None = None

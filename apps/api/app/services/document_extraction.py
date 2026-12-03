@@ -46,6 +46,15 @@ DOCUMENT_FIELD_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
         "volume": ("volume", "measurement"),
         "assessable_value": ("invoice value", "total invoice amount", "total amount"),
     },
+    "Customs Challan": {
+        "duty_amount": (
+            "total duty",
+            "duty payable",
+            "duty amount",
+            "challan amount",
+            "amount payable",
+        ),
+    },
 }
 
 

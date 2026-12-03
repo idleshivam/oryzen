@@ -7,7 +7,11 @@ from app.models.customer import Customer
 from app.models.job import Job
 from app.models.shipment import Shipment
 from app.models.shipment_assignment import ShipmentAssignment
-from app.models.customs import CustomsClearance
+from app.models.customs import (
+    CustomsClearance,
+    CustomsDutyLineItem,
+    CustomsTariffRate,
+)
 from app.models.document import ShipmentDocument
 from app.models.timeline import TimelineEvent
 from app.models.container import ShipmentContainer

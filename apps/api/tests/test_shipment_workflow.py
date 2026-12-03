@@ -29,6 +29,25 @@ def _create_shipment(client, seed_data, reference_no, status="Draft"):
     return response.json()["shipment"]["id"]
 
 
+def _upload_and_verify_document(client, shipment_id, doc_type):
+    created = client.post(
+        f"/shipments/{shipment_id}/documents",
+        json={
+            "name": f"{doc_type.lower().replace(' ', '-')}.pdf",
+            "doc_type": doc_type,
+            "file_url": f"https://files.example.test/{doc_type.lower().replace(' ', '-')}.pdf",
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["status"] == "Received"
+    reviewed = client.patch(
+        f"/shipments/{shipment_id}/documents/{created.json()['id']}",
+        json={"status": "Verified"},
+    )
+    assert reviewed.status_code == 200
+    return reviewed.json()
+
+
 def test_shipment_lifecycle_requires_customs_clearance(client, seed_data):
     shipment_id = _create_shipment(client, seed_data, "LIFECYCLE-001")
 
@@ -61,6 +80,80 @@ def test_shipment_lifecycle_requires_customs_clearance(client, seed_data):
         f"/shipments/{shipment_id}/status", json={"status": "Cleared"}
     )
     assert blocked_clearance.status_code == 409
+
+    checklist = client.get(
+        f"/shipments/{shipment_id}/customs/checklist"
+    )
+    assert checklist.status_code == 200
+    assert checklist.json()["direction"] == "Import"
+    assert checklist.json()["missing_documents"] == [
+        "Commercial Invoice",
+        "Packing List",
+        "Bill of Lading",
+        "Certificate of Origin",
+    ]
+
+    for doc_type in (
+        "Commercial Invoice",
+        "Packing List",
+        "Bill of Lading",
+        "Certificate of Origin",
+    ):
+        _upload_and_verify_document(client, shipment_id, doc_type)
+
+    tariff = client.post(
+        "/customs/tariffs",
+        json={
+            "country_code": "IN",
+            "hs_code": "123456",
+            "description": "Test machinery",
+            "bcd_rate_percent": "10",
+            "gst_rate_percent": "18",
+            "cess_rate_percent": "2",
+        },
+    )
+    assert tariff.status_code == 201
+    assert client.get(
+        "/customs/tariffs",
+        params={"country_code": "IN", "hs_code": "123456"},
+    ).json()[0]["description"] == "Test machinery"
+
+    calculation = client.post(
+        f"/shipments/{shipment_id}/customs/duty-lines",
+        json={"hs_code": "123456", "assessable_value": "10000.00"},
+    )
+    assert calculation.status_code == 201
+    assert calculation.json()["estimated_duty_amount"] == 3216
+    assert calculation.json()["duties_matched"] is False
+    calculated_line = calculation.json()["line_items"][0]
+    assert calculated_line["bcd_amount"] == 1000
+    assert calculated_line["cess_amount"] == 200
+    assert calculated_line["gst_amount"] == 2016
+
+    still_mismatched = client.patch(
+        f"/shipments/{shipment_id}/status", json={"status": "Cleared"}
+    )
+    assert still_mismatched.status_code == 409
+
+    challan = client.post(
+        f"/shipments/{shipment_id}/documents/extract",
+        json={
+            "name": "customs-challan.txt",
+            "doc_type": "Customs Challan",
+            "file_url": "https://files.example.test/customs-challan.txt",
+            "extracted_text": "Total Duty: INR 3216.00",
+        },
+    )
+    assert challan.status_code == 201
+    assert challan.json()["updated_customs_fields"] == ["duty_amount"]
+    assert challan.json()["document"]["status"] == "Received"
+    assert client.get(
+        f"/shipments/{shipment_id}/customs/duty-lines"
+    ).json()["duties_matched"] is True
+    shipment_details = client.get(f"/shipments/{shipment_id}").json()
+    assert shipment_details["customs_checklist"]["ready"] is True
+    assert shipment_details["customs"]["duties_matched"] is True
+    assert shipment_details["customs"]["estimated_duty_amount"] == 3216
 
     paid_at = datetime.utcnow().isoformat()
     cleared_customs = client.patch(
@@ -228,3 +321,49 @@ def test_document_extraction_rejects_unrecognized_text_without_saving(client, se
     documents = client.get(f"/shipments/{shipment_id}/documents")
     assert documents.status_code == 200
     assert documents.json() == []
+
+
+def test_export_checklist_and_tariff_validation(client, seed_data):
+    shipment_id = _create_shipment(client, seed_data, "EXPORT-CHECKLIST-001")
+    clearance = client.post(
+        f"/shipments/{shipment_id}/customs",
+        json={"filing_type": "Export", "port_code": "INNSA1"},
+    )
+    assert clearance.status_code == 201
+
+    checklist = client.get(
+        f"/shipments/{shipment_id}/customs/checklist"
+    )
+    assert checklist.status_code == 200
+    assert checklist.json()["direction"] == "Export"
+    assert checklist.json()["missing_documents"] == [
+        "Commercial Invoice",
+        "Packing List",
+        "Shipping Bill",
+        "Certificate of Origin",
+    ]
+
+    for doc_type in (
+        "Commercial Invoice",
+        "Packing List",
+        "Shipping Bill",
+        "Certificate of Origin",
+    ):
+        _upload_and_verify_document(client, shipment_id, doc_type)
+
+    assert client.get(
+        f"/shipments/{shipment_id}/customs/checklist"
+    ).json()["ready"] is True
+
+    invalid_tariff = client.post(
+        "/customs/tariffs",
+        json={
+            "country_code": "IN",
+            "hs_code": "bad-code",
+            "description": "Invalid",
+            "bcd_rate_percent": 10,
+            "gst_rate_percent": 18,
+            "cess_rate_percent": 2,
+        },
+    )
+    assert invalid_tariff.status_code == 422

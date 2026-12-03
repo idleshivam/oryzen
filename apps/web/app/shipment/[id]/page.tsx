@@ -6,6 +6,7 @@ import { ShipmentSummaryCard } from "@/components/shipment/ShipmentSummaryCard";
 import { CustomerCard } from "@/components/shipment/CustomerCard";
 import { BookingCard } from "@/components/shipment/BookingCard";
 import { DocumentsCard } from "@/components/shipment/DocumentsCard";
+import { CustomsDutiesCard } from "@/components/shipment/CustomsDutiesCard";
 import { TasksCard } from "@/components/shipment/TasksCard";
 import { TimelineCard } from "@/components/shipment/TimelineCard";
 import { NotesCard } from "@/components/shipment/NotesCard";
@@ -73,8 +74,8 @@ export default async function ShipmentWorkspacePage({
     notes,
   } = mockShipment;
 
-  const documents = shipment?.documents && shipment.documents.length > 0
-    ? shipment.documents
+  const documents = shipment
+    ? shipment.documents ?? []
     : mockShipment.documents;
 
   const timeline = shipment?.timeline && shipment.timeline.length > 0
@@ -181,14 +182,18 @@ export default async function ShipmentWorkspacePage({
 
         {/* Row 3: Documents + tasks */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <DocumentsCard documents={documents} />
+          <DocumentsCard
+            documents={documents}
+            checklist={shipment?.customs_checklist}
+          />
           <TasksCard tasks={tasks} />
         </div>
 
         {/* Row 4: Containers & D&D Free Time + Financials */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <ContainersCard containers={shipment?.containers} />
           <FinancialsCard financials={shipment?.financials} />
+          <CustomsDutiesCard customs={shipment?.customs} />
         </div>
 
         {/* Row 5: Timeline + notes */}

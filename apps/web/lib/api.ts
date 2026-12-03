@@ -28,6 +28,17 @@ export interface ShipmentAssignmentInfo {
   status: string;
 }
 
+export interface CustomsChecklist {
+  direction: "Import" | "Export";
+  ready: boolean;
+  required_documents: Array<{
+    doc_type: string;
+    status: "Missing" | "Received" | "Rejected" | "Verified";
+    document_id: number | null;
+  }>;
+  missing_documents: string[];
+}
+
 export interface Shipment {
   id: number;
   job_id: number;
@@ -54,6 +65,7 @@ export interface Shipment {
   customs?: {
     id: number;
     filing_type: string;
+    tariff_country: string;
     document_number: string | null;
     filing_date: string | null;
     port_code: string;
@@ -61,15 +73,28 @@ export interface Shipment {
     status: string;
     assessable_value: number | null;
     duty_amount: number | null;
+    estimated_duty_amount: number;
+    duties_matched: boolean;
+    duty_line_items: Array<{
+      id: number;
+      hs_code: string;
+      description: string;
+      assessable_value: number;
+      bcd_amount: number;
+      gst_amount: number;
+      cess_amount: number;
+      total_duty: number;
+    }>;
     duty_paid_at: string | null;
     out_of_charge_at: string | null;
     remarks: string | null;
   } | null;
+  customs_checklist?: CustomsChecklist;
   documents?: Array<{
     id: string;
     name: string;
     type: string;
-    status: "Received" | "Pending" | "Approved" | "Rejected";
+    status: "Received" | "Pending" | "Approved" | "Verified" | "Rejected";
     uploadedBy: string;
     uploadedAt: string;
     size: string;

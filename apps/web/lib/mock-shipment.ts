@@ -24,7 +24,12 @@ export function isShipmentStatus(status: string): status is ShipmentStatus {
   return SHIPMENT_STATUSES.includes(status as ShipmentStatus);
 }
 
-export type DocumentStatus = "Received" | "Pending" | "Approved" | "Rejected";
+export type DocumentStatus =
+  | "Received"
+  | "Pending"
+  | "Approved"
+  | "Verified"
+  | "Rejected";
 export type TaskStatus = "Done" | "In Progress" | "Pending" | "Blocked";
 export type TaskPriority = "High" | "Medium" | "Low";
 

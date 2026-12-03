@@ -20,6 +20,11 @@ from app.services.container_clocks import (
     clock_hours_remaining,
     clock_penalty_exposure,
 )
+from app.services.customs_readiness import (
+    build_document_checklist,
+    customs_are_cleared,
+    customs_duties_match,
+)
 
 router = APIRouter()
 
@@ -39,21 +44,6 @@ SHIPMENT_TRANSITIONS = {
 }
 
 
-def _customs_are_cleared(clearance: CustomsClearance | None) -> bool:
-    if not clearance:
-        return False
-    status = clearance.status.casefold()
-    duty_is_paid = (
-        clearance.duty_amount is None
-        or clearance.duty_amount <= 0
-        or clearance.duty_paid_at is not None
-        or status in {"duty paid", "out of charge"}
-    )
-    return duty_is_paid and (
-        clearance.out_of_charge_at is not None or status == "out of charge"
-    )
-
-
 @router.patch("/shipments/{shipment_id}/status")
 def transition_shipment(
     shipment_id: int,
@@ -62,7 +52,12 @@ def transition_shipment(
 ):
     shipment = (
         db.query(Shipment)
-        .options(selectinload(Shipment.customs_clearance))
+        .options(
+            selectinload(Shipment.customs_clearance).selectinload(
+                CustomsClearance.duty_line_items
+            ),
+            selectinload(Shipment.documents),
+        )
         .filter(Shipment.id == shipment_id)
         .first()
     )
@@ -79,12 +74,17 @@ def transition_shipment(
             },
         )
 
-    if payload.status == "Cleared" and not _customs_are_cleared(
-        shipment.customs_clearance
+    if payload.status == "Cleared" and not customs_are_cleared(
+        shipment.customs_clearance,
+        shipment.documents,
     ):
         raise HTTPException(
             status_code=409,
-            detail="Customs must be cleared and any assessed duty paid before the shipment can advance",
+            detail=(
+                "Customs clearance requires all direction-specific documents "
+                "verified, calculated duties matched to the challan, and any "
+                "assessed duty paid with Out of Charge recorded"
+            ),
         )
 
     previous_status = shipment.status
@@ -133,8 +133,11 @@ def get_work_queue(
     query = (
         db.query(Shipment)
         .options(
-            selectinload(Shipment.customs_clearance),
+            selectinload(Shipment.customs_clearance).selectinload(
+                CustomsClearance.duty_line_items
+            ),
             selectinload(Shipment.assignments),
+            selectinload(Shipment.documents),
         )
         .filter(
             or_(
@@ -214,24 +217,53 @@ def get_work_queue(
             "Customs Filing Pending",
             "Export Customs",
             "Import Customs",
-        } and (
-            not clearance
-            or clearance.status.casefold()
-            not in {"filed", "assessment complete", "duty paid", "out of charge"}
-        ):
-            tasks.append(
-                {
-                    "id": f"{shipment.id}:customs_filing_pending",
-                    "task_type": "customs_filing_pending",
-                    "action": "Customs filing pending",
-                    "shipment_id": shipment.id,
-                    "reference_no": shipment.reference_no,
-                    "shipment_status": shipment.status,
-                    "priority": "High",
-                    "detail": "Complete and submit the customs filing",
-                    "due_date": shipment.eta,
+        }:
+            checklist = build_document_checklist(
+                clearance.filing_type
+                if clearance
+                else (
+                    "Export" if shipment.status == "Export Customs" else "Import"
+                ),
+                shipment.documents,
+            )
+            needs_filing = (
+                not clearance
+                or clearance.status.casefold()
+                not in {
+                    "filed",
+                    "assessment complete",
+                    "duty paid",
+                    "out of charge",
                 }
             )
+            duty_mismatch = not customs_duties_match(clearance)
+            filing_details = []
+            if checklist["missing_documents"]:
+                filing_details.append(
+                    "Verify required documents: "
+                    + ", ".join(checklist["missing_documents"])
+                )
+            if duty_mismatch:
+                filing_details.append(
+                    "Calculate duties and match the Customs Challan"
+                )
+            if needs_filing:
+                filing_details.append("Complete and submit the customs filing")
+            if filing_details:
+                detail = "; ".join(dict.fromkeys(filing_details))
+                tasks.append(
+                    {
+                        "id": f"{shipment.id}:customs_filing_pending",
+                        "task_type": "customs_filing_pending",
+                        "action": "Customs filing pending",
+                        "shipment_id": shipment.id,
+                        "reference_no": shipment.reference_no,
+                        "shipment_status": shipment.status,
+                        "priority": "High",
+                        "detail": detail,
+                        "due_date": shipment.eta,
+                    }
+                )
 
         if shipment.status == "Gate-in Pending":
             tasks.append(
@@ -539,6 +571,7 @@ def get_shipment(
         "customs": {
             "id": shipment.customs_clearance.id,
             "filing_type": shipment.customs_clearance.filing_type,
+            "tariff_country": shipment.customs_clearance.tariff_country,
             "document_number": shipment.customs_clearance.document_number,
             "filing_date": shipment.customs_clearance.filing_date,
             "port_code": shipment.customs_clearance.port_code,
@@ -546,10 +579,39 @@ def get_shipment(
             "status": shipment.customs_clearance.status,
             "assessable_value": shipment.customs_clearance.assessable_value,
             "duty_amount": shipment.customs_clearance.duty_amount,
+            "estimated_duty_amount": round(
+                sum(
+                    float(line.total_duty)
+                    for line in shipment.customs_clearance.duty_line_items
+                ),
+                2,
+            ),
+            "duties_matched": customs_duties_match(
+                shipment.customs_clearance
+            ),
+            "duty_line_items": [
+                {
+                    "id": line.id,
+                    "hs_code": line.hs_code,
+                    "description": line.description,
+                    "assessable_value": float(line.assessable_value),
+                    "bcd_amount": float(line.bcd_amount),
+                    "gst_amount": float(line.gst_amount),
+                    "cess_amount": float(line.cess_amount),
+                    "total_duty": float(line.total_duty),
+                }
+                for line in shipment.customs_clearance.duty_line_items
+            ],
             "duty_paid_at": shipment.customs_clearance.duty_paid_at,
             "out_of_charge_at": shipment.customs_clearance.out_of_charge_at,
             "remarks": shipment.customs_clearance.remarks,
         } if shipment.customs_clearance else None,
+        "customs_checklist": build_document_checklist(
+            shipment.customs_clearance.filing_type
+            if shipment.customs_clearance
+            else ("Export" if shipment.status == "Export Customs" else "Import"),
+            shipment.documents,
+        ),
         "documents": [
             {
                 "id": str(doc.id),
