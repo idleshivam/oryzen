@@ -37,6 +37,11 @@ class TimelineEvent(Base):
         nullable=True,
     )
 
+    actor: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime,
         nullable=False,

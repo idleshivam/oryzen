@@ -12,6 +12,7 @@ from app.models.customs import (
     CustomsDutyLineItem,
     CustomsTariffRate,
 )
+from app.models.tracking import TrackingEvent
 from app.models.document import ShipmentDocument
 from app.models.timeline import TimelineEvent
 from app.models.container import ShipmentContainer

@@ -17,6 +17,7 @@ class TimelineEventResponse(BaseModel):
     title: str
     description: str | None
     location: str | None
+    actor: str | None
     occurred_at: datetime
     created_at: datetime
 

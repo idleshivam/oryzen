@@ -38,7 +38,7 @@ SHIPMENT_TRANSITIONS = {
     "Customs Filing Pending": ("Cleared",),
     "Cleared": ("Gate-in Pending",),
     "Gate-in Pending": ("In Transit",),
-    "In Transit": ("Delivered",),
+    "In Transit": ("At Port", "Delivered"),
     "Out for Delivery": ("Delivered",),
     "Delivered": (),
 }
@@ -146,6 +146,7 @@ def get_work_queue(
                         "Customs Filing Pending",
                         "Export Customs",
                         "Import Customs",
+                        "At Port",
                         "Gate-in Pending",
                     ]
                 ),
@@ -217,6 +218,7 @@ def get_work_queue(
             "Customs Filing Pending",
             "Export Customs",
             "Import Customs",
+            "At Port",
         }:
             checklist = build_document_checklist(
                 clearance.filing_type
@@ -632,6 +634,7 @@ def get_shipment(
                 "title": evt.title,
                 "description": evt.description or "",
                 "location": evt.location or "",
+                "actor": evt.actor,
                 "timestamp": evt.occurred_at.strftime("%b %d, %Y %H:%M") if evt.occurred_at else "—",
             }
             for evt in shipment.timeline_events

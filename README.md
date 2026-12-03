@@ -94,6 +94,19 @@ Interactive API documentation will be available at [http://127.0.0.1:8000/docs](
   until at least one duty line exists and the calculated and challan totals
   match within 0.01, in addition to the existing duty payment and Out of Charge
   checks. Estimates depend on maintaining accurate, current local tariff data.
+- Carrier tracking updates can be posted to
+  `POST /api/v1/integrations/tracking/webhook`. Configure
+  `TRACKING_WEBHOOK_SECRET` on the API and send the same value in the
+  `X-Tracking-Webhook-Secret` header. The endpoint accepts common camelCase and
+  snake_case field names, a single event or an `events` batch, and recognizes
+  Gate-In (`GTIN`), Vessel Departure (`DEPA`), Discharged (`DISC`), Gate-Out
+  (`GTOT`), and Empty Returned events. Gate-In, departure, and discharge
+  advance only along an allowed shipment transition; out-of-order events are
+  recorded without regressing shipment status. Discharge starts demurrage when
+  no deadline was supplied, Gate-Out stops demurrage and starts detention, and
+  Empty Returned stops detention. Events are deduplicated and written to the
+  shipment timeline as system-generated audit entries. The API returns `503`
+  until the webhook secret is configured.
 
 ### 4. Start Web Application
 ```bash

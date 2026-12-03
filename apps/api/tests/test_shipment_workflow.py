@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 
 def _create_shipment(client, seed_data, reference_no, status="Draft"):
@@ -367,3 +367,146 @@ def test_export_checklist_and_tariff_validation(client, seed_data):
         },
     )
     assert invalid_tariff.status_code == 422
+
+
+def test_tracking_webhook_authentication_and_replay_safe_clock_updates(
+    client,
+    seed_data,
+    monkeypatch,
+):
+    endpoint = "/api/v1/integrations/tracking/webhook"
+    monkeypatch.delenv("TRACKING_WEBHOOK_SECRET", raising=False)
+    disabled = client.post(endpoint, json={})
+    assert disabled.status_code == 503
+
+    secret = "test-tracking-webhook-secret"
+    monkeypatch.setenv("TRACKING_WEBHOOK_SECRET", secret)
+    unauthorized = client.post(endpoint, json={}, headers={
+        "X-Tracking-Webhook-Secret": "wrong-secret",
+    })
+    assert unauthorized.status_code == 401
+
+    shipment_id = _create_shipment(
+        client,
+        seed_data,
+        "TRACKING-001",
+        status="Cleared",
+    )
+    container_response = client.post(
+        f"/shipments/{shipment_id}/containers",
+        json={
+            "container_number": "TRACK-BOX-001",
+            "free_days": 5,
+            "detention_free_days": 1,
+            "daily_demurrage_rate": 10,
+            "daily_detention_rate": 20,
+        },
+    )
+    assert container_response.status_code == 201
+    occurred = datetime.utcnow().replace(microsecond=0)
+
+    gate_in = {
+        "provider": "project44",
+        "event_id": "event-gate-in-1",
+        "shipment_reference": "TRACKING-001",
+        "container_number": "TRACK-BOX-001",
+        "event_code": "GTIN",
+        "event_name": "Gate-In",
+        "event_time": (occurred - timedelta(days=15)).isoformat(),
+        "location": "JNPT",
+    }
+    first = client.post(
+        endpoint,
+        json=gate_in,
+        headers={"X-Tracking-Webhook-Secret": secret},
+    )
+    assert first.status_code == 200
+    assert first.json()["events"][0]["normalized_event"] == "gate_in"
+    assert first.json()["events"][0]["shipment_status"] == "Gate-in Pending"
+    replay = client.post(
+        endpoint,
+        json=gate_in,
+        headers={"X-Tracking-Webhook-Secret": secret},
+    )
+    assert replay.status_code == 200
+    assert replay.json()["events"][0]["duplicate"] is True
+
+    departure = client.post(
+        endpoint,
+        json={
+            "provider": "project44",
+            "data": {
+                "eventId": "event-vessel-departure-1",
+                "shipmentReference": "TRACKING-001",
+                "containerNumber": "TRACK-BOX-001",
+                "eventCode": "DEPA",
+                "eventDateTime": (occurred - timedelta(days=14)).isoformat(),
+            },
+        },
+        headers={"X-Tracking-Webhook-Secret": secret},
+    )
+    assert departure.status_code == 200
+    assert departure.json()["events"][0]["shipment_status"] == "In Transit"
+
+    event_time = occurred - timedelta(days=10)
+    batch = client.post(
+        endpoint,
+        json={
+            "provider": "custom-scraper",
+            "events": [
+                {
+                    "event_id": "event-discharged-1",
+                    "shipment_reference": "TRACKING-001",
+                    "container_number": "TRACK-BOX-001",
+                    "event_type": "Discharged",
+                    "occurred_at": event_time.isoformat(),
+                },
+                {
+                    "event_id": "event-gate-out-1",
+                    "container_number": "TRACK-BOX-001",
+                    "event_code": "GTOT",
+                    "event_time": (occurred - timedelta(days=3)).isoformat(),
+                },
+                {
+                    "event_id": "event-empty-returned-1",
+                    "container_number": "TRACK-BOX-001",
+                    "status": "Empty Returned",
+                    "timestamp": (occurred - timedelta(hours=12)).isoformat(),
+                },
+            ],
+        },
+        headers={"X-Tracking-Webhook-Secret": secret},
+    )
+    assert batch.status_code == 200
+    assert batch.json()["count"] == 3
+    assert batch.json()["events"][-1]["normalized_event"] == "empty_returned"
+    assert batch.json()["events"][-1]["shipment_status"] == "At Port"
+    queued = client.get("/work-queue")
+    assert queued.status_code == 200
+    discharge_task = next(
+        task for task in queued.json()["tasks"]
+        if task["shipment_id"] == shipment_id
+        and task["task_type"] == "customs_filing_pending"
+    )
+    assert "Verify required documents" in discharge_task["detail"]
+
+    timeline = client.get(f"/shipments/{shipment_id}/timeline")
+    assert timeline.status_code == 200
+    assert len(timeline.json()) == 5
+    assert all(
+        event["actor"] == "system:tracking_webhook"
+        for event in timeline.json()
+    )
+
+    containers = client.get(f"/shipments/{shipment_id}/containers").json()
+    tracked = containers[0]
+    assert tracked["discharge_date"] == event_time.isoformat()
+    assert tracked["gated_out_date"] == (
+        occurred - timedelta(days=3)
+    ).isoformat()
+    assert tracked["empty_return_date"] == (
+        occurred - timedelta(hours=12)
+    ).isoformat()
+    assert tracked["status"] == "Returned Empty"
+    assert tracked["demurrage_penalty_exposure"] == 20
+    assert tracked["detention_penalty_exposure"] == 40
