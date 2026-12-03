@@ -12,6 +12,7 @@ from app.routers.containers import router as containers_router
 from app.routers.customs import router as customs_router
 from app.routers.employees import router as employees_router
 from app.routers.finance import router as finance_router
+from app.routers.freight_quotes import router as freight_quotes_router
 from app.routers.jobs import router as jobs_router
 from app.routers.shipments import router as shipments_router
 from app.routers.tracking_webhooks import router as tracking_webhooks_router
@@ -70,6 +71,7 @@ app.include_router(shipments_router)
 app.include_router(customs_router)
 app.include_router(containers_router)
 app.include_router(finance_router)
+app.include_router(freight_quotes_router)
 app.include_router(tracking_webhooks_router)
 app.include_router(client_portal_router)
 

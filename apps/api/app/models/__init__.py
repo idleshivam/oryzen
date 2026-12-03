@@ -19,3 +19,4 @@ from app.models.document_discrepancy import ShipmentDocumentDiscrepancyReport
 from app.models.timeline import TimelineEvent
 from app.models.container import ShipmentContainer
 from app.models.finance import ShipmentInvoice, ShipmentChargeItem
+from app.models.freight_quote import FreightRateCard, FreightQuote

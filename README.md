@@ -136,6 +136,28 @@ Interactive API documentation will be available at [http://127.0.0.1:8000/docs](
   sends when multiple API workers run. Apply migrations with `alembic upgrade
   head` before starting the API.
 
+### Auto-routing and freight quotations
+
+- Add contracted lane rates with authenticated `POST /rate-cards`. Each rate
+  stores carrier, ocean/air service mode, currency, freight, origin and
+  destination THC, CHA fee, transport, transit days, validity dates, and a
+  default margin. Use `GET /rate-cards` to search within your organization and
+  `PATCH /rate-cards/{rate_card_id}` to update or deactivate a card.
+- Create a customer quote with `POST /quotes`, supplying `customer_id`, origin,
+  destination, transport mode, and currency. The engine considers only active,
+  currently valid cards for that exact organization, lane, mode, and currency,
+  then selects the lowest-cost carrier (using transit time to break ties).
+  Currency is never converted implicitly. The selected rate-card margin is
+  used by default; `margin_percent` can override it, including a zero-margin
+  quote. Quotes snapshot their rates and sell prices so later card changes do
+  not alter existing offers.
+- Download a client-ready PDF with `GET /quotes/{quote_id}/pdf`; it shows the
+  customer-facing service prices and quote validity, not internal costs or
+  margin. `GET /quotes` lists the organization's saved quotes. These endpoints
+  are tenant-scoped: quote and rate-card reads require `job.view`, while rate
+  maintenance and quote creation require `job.create`. Run `alembic upgrade
+  head` to create the rate-card and quote tables.
+
 ### AI-assisted document discrepancy review
 
 - The authenticated
