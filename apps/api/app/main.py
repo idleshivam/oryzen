@@ -1,7 +1,13 @@
+import asyncio
+import logging
+import os
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers.auth import router as auth_router
+from app.routers.client_portal import router as client_portal_router
 from app.routers.containers import router as containers_router
 from app.routers.customs import router as customs_router
 from app.routers.employees import router as employees_router
@@ -9,11 +15,42 @@ from app.routers.finance import router as finance_router
 from app.routers.jobs import router as jobs_router
 from app.routers.shipments import router as shipments_router
 from app.routers.tracking_webhooks import router as tracking_webhooks_router
+from app.services.email_digest import (
+    email_digest_configured,
+    run_email_digest_scheduler,
+)
+
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    scheduler_task = None
+    if email_digest_configured():
+        scheduler_task = asyncio.create_task(run_email_digest_scheduler())
+    elif os.getenv("EMAIL_DIGEST_ENABLED", "true").casefold() != "true":
+        logger.info("Daily email digest scheduler is disabled by configuration")
+    else:
+        logger.warning(
+            "Daily email digest scheduler is disabled; configure SMTP_HOST and SMTP_FROM"
+        )
+    try:
+        yield
+    finally:
+        if scheduler_task:
+            scheduler_task.cancel()
+            try:
+                await scheduler_task
+            except asyncio.CancelledError:
+                pass
+
 
 app = FastAPI(
     title="Oryzen API",
     version="0.1.0",
     description="Operational API for Freight Forwarders and Customs Agents (CHA)",
+    lifespan=lifespan,
 )
 
 # CORS configuration for Next.js frontend
@@ -34,6 +71,7 @@ app.include_router(customs_router)
 app.include_router(containers_router)
 app.include_router(finance_router)
 app.include_router(tracking_webhooks_router)
+app.include_router(client_portal_router)
 
 
 @app.get("/")

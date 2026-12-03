@@ -108,6 +108,34 @@ Interactive API documentation will be available at [http://127.0.0.1:8000/docs](
   shipment timeline as system-generated audit entries. The API returns `503`
   until the webhook secret is configured.
 
+### Client tracking portal and daily email digest
+
+- Client tracking links are created with authenticated
+  `POST /shipments/{id}/tracking-link` (requires `shipment.update` and an
+  organization-scoped bearer token). The shipment workspace's **Share
+  Tracking** action signs in the staff member and creates the link; credentials
+  are cleared and the bearer token is held in memory only for that workspace
+  session. The optional `expires_in_days` value
+  defaults to 30 and must be between 1 and 365. The raw token is returned once;
+  only its SHA-256 hash is stored. Creating a replacement link revokes previous
+  links for that shipment. Use `DELETE /shipments/{id}/tracking-link` to revoke
+  active links. Share the returned `/track/{token}` path with the client. The
+  public page displays shipment milestones, container status and textual route
+  waypoints; it is not a geospatial map. It omits customer contacts, internal
+  notes, and financial data. Verified/approved customs documents are shown only
+  after Out of Charge and only when their type is an approved customs document.
+  Expired, revoked, and unknown tokens all return `404`.
+- The daily email digest runs at 08:00 UTC and sends each organization a
+  separate digest to its active Admin employees. It includes active shipment
+  statuses, container demurrage/detention deadlines within 48 hours or overdue,
+  and customs compliance holds. Configure `SMTP_HOST`, `SMTP_PORT`,
+  `SMTP_FROM`, and (when needed) `SMTP_USER` / `SMTP_PASSWORD` in
+  `apps/api/.env`; `SMTP_STARTTLS` defaults to `true`. `EMAIL_DIGEST_ENABLED`
+  defaults to `true`; if SMTP host/from are missing, the scheduler is disabled
+  and the API logs a warning. A database delivery claim prevents duplicate
+  sends when multiple API workers run. Apply migrations with `alembic upgrade
+  head` before starting the API.
+
 ### 4. Start Web Application
 ```bash
 cd apps/web

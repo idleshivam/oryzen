@@ -12,6 +12,7 @@ import { TimelineCard } from "@/components/shipment/TimelineCard";
 import { NotesCard } from "@/components/shipment/NotesCard";
 import { ContainersCard } from "@/components/shipment/ContainersCard";
 import { FinancialsCard } from "@/components/shipment/FinancialsCard";
+import { TrackingLinkControl } from "@/components/shipment/TrackingLinkControl";
 
 export const metadata = {
   title: "Shipment — Oryzen",
@@ -114,6 +115,7 @@ export default async function ShipmentWorkspacePage({
 
           {/* Right: actions */}
           <div className="flex items-center gap-2 shrink-0">
+            {shipment && <TrackingLinkControl shipmentId={shipment.id} />}
             <button className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors">
               <svg
                 className="h-3.5 w-3.5"

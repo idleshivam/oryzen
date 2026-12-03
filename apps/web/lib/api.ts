@@ -401,3 +401,110 @@ export function mapShipmentToWQItem(s: ShipmentListItem): WQItem {
     completionPct: stage === "Delivered" ? 100 : stage === "In Transit" ? 60 : 25,
   };
 }
+
+export interface PublicTrackingData {
+  reference_no: string;
+  status: string;
+  mode: string;
+  origin: string;
+  destination: string;
+  etd: string | null;
+  eta: string | null;
+  carrier: string | null;
+  vessel: string | null;
+  voyage_no: string | null;
+  current_location: string | null;
+  milestones: Array<{
+    stage: string;
+    title: string;
+    location: string | null;
+    occurred_at: string;
+  }>;
+  containers: Array<{
+    container_number: string;
+    status: string;
+    discharge_date: string | null;
+    gated_out_date: string | null;
+    empty_return_date: string | null;
+  }>;
+  customs_documents: Array<{
+    name: string;
+    doc_type: string;
+    file_url: string;
+  }>;
+}
+
+export async function createTrackingLink(
+  shipmentId: number,
+  email: string,
+  password: string,
+  expiresInDays: number,
+): Promise<{
+  token: string;
+  tracking_path: string;
+  expires_at: string;
+  access_token: string;
+}> {
+  const loginResponse = await fetch(`${API_BASE_URL}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+    cache: "no-store",
+  });
+  if (!loginResponse.ok) {
+    throw new Error(`Staff sign-in failed (${loginResponse.status})`);
+  }
+  const session = (await loginResponse.json()) as { access_token: string };
+  const response = await fetch(
+    `${API_BASE_URL}/shipments/${shipmentId}/tracking-link`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ expires_in_days: expiresInDays }),
+      cache: "no-store",
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`Tracking link creation failed (${response.status})`);
+  }
+  const link = (await response.json()) as {
+    token: string;
+    tracking_path: string;
+    expires_at: string;
+  };
+  return { ...link, access_token: session.access_token };
+}
+
+export async function revokeTrackingLink(
+  shipmentId: number,
+  accessToken: string,
+): Promise<void> {
+  const response = await fetch(
+    `${API_BASE_URL}/shipments/${shipmentId}/tracking-link`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: "no-store",
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`Tracking link revocation failed (${response.status})`);
+  }
+}
+
+export async function getPublicTracking(
+  token: string,
+): Promise<PublicTrackingData | null> {
+  const response = await fetch(
+    `${API_BASE_URL}/public/tracking/${encodeURIComponent(token)}`,
+    { cache: "no-store" },
+  );
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new Error(`Tracking request failed with status ${response.status}`);
+  }
+  return (await response.json()) as PublicTrackingData;
+}
