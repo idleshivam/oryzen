@@ -97,3 +97,4 @@ class ShipmentContainer(Base):
     shipment: Mapped["Shipment"] = relationship(
         back_populates="containers"
     )
+

@@ -138,3 +138,4 @@ def downgrade() -> None:
     op.drop_table("shipment_charge_items")
     op.drop_table("shipment_invoices")
     op.drop_table("shipment_containers")
+

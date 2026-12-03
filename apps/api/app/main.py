@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.routers.auth import router as auth_router
 from app.routers.containers import router as containers_router
 from app.routers.customs import router as customs_router
+from app.routers.employees import router as employees_router
 from app.routers.finance import router as finance_router
 from app.routers.jobs import router as jobs_router
 from app.routers.shipments import router as shipments_router
@@ -25,6 +26,7 @@ app.add_middleware(
 
 # Register routers
 app.include_router(auth_router)
+app.include_router(employees_router)
 app.include_router(jobs_router)
 app.include_router(shipments_router)
 app.include_router(customs_router)

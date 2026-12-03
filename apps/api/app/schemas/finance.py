@@ -60,3 +60,4 @@ class FinancialSummary(BaseModel):
     total_invoiced: float
     total_paid: float
     outstanding_balance: float
+

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -6,6 +7,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 from app.models.customer import Customer
 from app.models.organization import Organization
+
+if TYPE_CHECKING:
+    from app.models.shipment import Shipment
 
 
 class Job(Base):
@@ -25,12 +29,6 @@ class Job(Base):
         ForeignKey("customers.id"),
         nullable=False
     )
-
-    organization: Mapped["Organization"] = relationship(
-        back_populates="jobs"
-    )
-
-    customer: Mapped["Customer"] = relationship()
 
     origin: Mapped[str] = mapped_column(
         String(255),
@@ -62,4 +60,16 @@ class Job(Base):
         DateTime,
         default=datetime.utcnow,
         nullable=False
+    )
+
+    organization: Mapped["Organization"] = relationship(
+        back_populates="jobs"
+    )
+
+    customer: Mapped["Customer"] = relationship()
+
+    shipments: Mapped[list["Shipment"]] = relationship(
+        "Shipment",
+        back_populates="job",
+        cascade="all, delete-orphan",
     )

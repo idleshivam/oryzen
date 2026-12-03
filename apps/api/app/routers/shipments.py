@@ -34,16 +34,16 @@ def create_shipment(
             detail="Job not found"
         )
 
-    existing_shipment = (
+    existing_ref = (
         db.query(Shipment)
-        .filter(Shipment.job_id == shipment.job_id)
+        .filter(Shipment.reference_no == shipment.reference_no.strip())
         .first()
     )
 
-    if existing_shipment:
+    if existing_ref:
         raise HTTPException(
             status_code=400,
-            detail="Shipment already exists for this job"
+            detail=f"Shipment reference '{shipment.reference_no}' already exists",
         )
 
     new_shipment = Shipment(

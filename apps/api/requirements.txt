@@ -18,3 +18,5 @@ python-dotenv==1.2.3
 alembic==1.19.1
 PyJWT==2.10.1
 bcrypt==4.2.1
+pytest==8.3.4
+httpx2>=0.1.0

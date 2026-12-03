@@ -194,3 +194,4 @@ export function FinancialsCard({ financials }: Props) {
     </SectionCard>
   );
 }
+

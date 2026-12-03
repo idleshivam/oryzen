@@ -16,7 +16,7 @@ class Shipment(Base):
     job_id: Mapped[int] = mapped_column(
         ForeignKey("jobs.id"),
         nullable=False,
-        unique=True
+        index=True
     )
 
     reference_no: Mapped[str] = mapped_column(
@@ -110,7 +110,9 @@ class Shipment(Base):
     # Relationships
     # ---------------------------------------------------------
 
-    job: Mapped["Job"] = relationship()
+    job: Mapped["Job"] = relationship(
+        back_populates="shipments"
+    )
 
     assignments: Mapped[list["ShipmentAssignment"]] = relationship(
         back_populates="shipment",

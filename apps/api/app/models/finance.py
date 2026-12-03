@@ -142,3 +142,4 @@ class ShipmentChargeItem(Base):
     invoice: Mapped["ShipmentInvoice | None"] = relationship(
         back_populates="charge_items"
     )
+

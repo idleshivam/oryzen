@@ -201,3 +201,4 @@ def mark_invoice_paid(
     db.commit()
     db.refresh(invoice)
     return invoice
+
