@@ -18,17 +18,30 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # Drop unique constraint on shipments.job_id
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+
+    unique_constraints = inspector.get_unique_constraints("shipments")
+
+    job_id_constraints = [
+        constraint["name"]
+        for constraint in unique_constraints
+        if constraint.get("column_names") == ["job_id"]
+        and constraint.get("name")
+    ]
+
     with op.batch_alter_table("shipments") as batch_op:
-        try:
-            batch_op.drop_constraint("shipments_job_id_key", type_="unique")
-        except Exception:
-            pass
-        try:
-            batch_op.drop_constraint("uq_shipments_job_id", type_="unique")
-        except Exception:
-            pass
-        batch_op.create_index("ix_shipments_job_id", ["job_id"], unique=False)
+        for constraint_name in job_id_constraints:
+            batch_op.drop_constraint(
+                constraint_name,
+                type_="unique",
+            )
+
+        batch_op.create_index(
+            "ix_shipments_job_id",
+            ["job_id"],
+            unique=False,
+        )
 
 
 def downgrade() -> None:
